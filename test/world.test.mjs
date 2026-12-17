@@ -347,3 +347,12 @@ test('round 2 · rehouse: the agent kept exactly, every box on the floor put els
   const tight = { ...m, walls: Uint8Array.from(m.walls, (w, i) => (keep.has(i) ? 0 : 1)) }, cellsOf = (s) => m.mass.map((_, b) => `${s[4 + 2 * b]},${s[5 + 2 * b]}`).sort().join('|');
   for (let i = 0; i < 5; i++) assert.equal(cellsOf(W.rehouse(tight, st, W.seeded(i))), cellsOf(st), 'no free floor but the boxes\' own: they only trade places');
 });
+
+test('round 2 · rehouse exactly: golden stream; a room with less free floor than boxes moves what fits and leaves the rest where they were', () => {
+  const m = W.parseMap('######\n#Ac..#\n#....#\n#B...#\n#..c.#\n######'), R = W.seeded(31), out = [];
+  for (let i = 0; i < 20; i++) { const s = W.randomState(m, R); out.push(Array.from(W.rehouse(m, s, R)), R()); }
+  const c = W.chain(m, W.seeded(5), 3, m.start, 'agent');
+  assert.equal(createHash('sha256').update(JSON.stringify([out, c.states.map((x) => Array.from(x)), c.actions])).digest('hex').slice(0, 16), 'd1e06dc325c0c801', 'golden: one full shuffle per rehouse, nothing more drawn');
+  const st = m.start, tiny = { ...m, walls: Uint8Array.from(m.walls, (w, i) => (i === st[1] * m.W + st[0] || i === 2 * m.W + 2 ? 0 : 1)) };
+  assert.deepEqual(Array.from(W.rehouse(tiny, st, W.seeded(3))), [1, 1, 4, -1, 2, 2, 1, 3, 3, 4], 'one free cell: the first box goes there, the other two stay put');
+});

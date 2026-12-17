@@ -2,3 +2,5 @@ node_modules/
 .witness/
 out/sealed/*-image.json
 out/sealed/*-pixel.json
+out/sealed/*/*-image.json
+out/sealed/*/*-pixel.json

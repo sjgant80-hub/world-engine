@@ -116,3 +116,13 @@ test('round 2 · probeR2: a linear read-out recovers a linear property (R² ≈ 
   assert.equal(A.probeR2(X, T.map(() => [1]), 100, d), null, 'a constant target has no variance to explain'); assert.equal(A.probeR2(null, T, 100, d), null); assert.equal(A.probeR2(X, [], 100, d), null);
   assert.equal(A.probeR2(new Float32Array(n * d), T, 100, d, 0), null, 'singular without a ridge');
 });
+
+test('round 2 · probeR2 exactly: a golden value; each guard on its own refuses', () => {
+  const n = 12, d = 2, X = Float32Array.from({ length: n * d }, (_, i) => Math.sin(i * 1.7)), T = Array.from({ length: n }, (_, i) => [Math.cos(i * 0.9) + X[i * d], X[i * d + 1] * 2 - 1]);
+  near(A.probeR2(X, T, 8, d, 0.1), 0.7807083786430402, 1e-12, 'golden: the fit uses exactly the first nFit rows and a ridge on the weights only');
+  assert.equal(A.probeR2(X, T.map(() => []), 8, d), null, 'no targets');
+  assert.equal(A.probeR2(new Float32Array(0), T, 8, 0), null, 'no features');
+  assert.equal(A.probeR2(X.subarray(0, n * d - 1), T, 8, d), null, 'ragged features');
+  assert.equal(A.probeR2(X, T, 1, d), null, 'one row cannot be fitted'); assert.equal(A.probeR2(X, T, 12, d), null, 'nothing left to score');
+  assert.equal(A.probeR2(X, T.map((r) => r[0]), 8, d), null, 'targets must be rows');
+});

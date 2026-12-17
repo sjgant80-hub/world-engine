@@ -100,3 +100,9 @@ test('W2 counts a rate only over at least one episode', () => {
   assert.equal(byId(C.verdicts(run([seed({ w2: { latent: { success: -16, n: -24 }, pixel: { success: 0, n: 24 } } })]))).W2.pass, false);
   assert.equal(byId(C.verdicts(run([seed({ w2: { latent: { success: 1, n: 0.5 }, pixel: { success: 0, n: 24 } } })]))).W2.pass, false);
 });
+
+test('round 2 · the speed receipt shows the slower browser; on a tie, the first named', () => {
+  const a = { browser: 'Chrome', latentMs: 20, pixelMs: 300 }, b = { browser: 'Edge', latentMs: 10, pixelMs: 150 };
+  const r = C.receipts(run([seed()], { readings: [a, b] })).find((x) => /Time per plan/.test(x.label));
+  assert.equal(r.was, '300 ms', 'equal ratios: the first browser named is shown'); assert.equal(r.now, '20.0 ms');
+});

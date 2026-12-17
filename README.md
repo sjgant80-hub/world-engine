@@ -28,23 +28,29 @@ node scripts/run-bundle.mjs world-model-warehouse.json 6 6
 * **Action-conditioned latent predictor** (`src/predictor.mjs`): a cell encoder E(s_t) → z_t and a predictor
   P(z_t, a_t) → ẑ_{t+1}, trained with LeJEPA + SIGReg — the prediction is one more view of the next state, held to its
   real views by the invariance term; two steps unrolled; a slowness term; batches grouped by room.
-* **Latent MPC** (`src/planner.mjs`): Cross-Entropy Method over 256 action sequences × 8 steps × 3 rounds, rolled out in
-  ONE WebGPU dispatch per round (`page/rollout-gpu.js`, checked against the gated CPU kernel before use). The baseline is
-  the same planner over a pixel world model that has to imagine whole frames.
+* **Latent MPC** (`src/planner.mjs`): Cross-Entropy Method over 256 action sequences × 8 steps × 3 rounds. In the page the
+  WHOLE planner runs on WebGPU (`page/cem-gpu.js`, round 2): every round (draw, imagine, score, rank, refit) in one
+  submission, one readback per plan, checked round by round against the gated CPU kernel (counter-hash dice, f32 refit)
+  before use. The baseline is the same planner over a pixel world model that has to imagine whole frames.
+* **The text world model** reads a caption clause by clause (`clausify`, the clause reader, round 2): one shared network per
+  clause, the codes summed, so clause order cannot matter. It never sees an image; W4 asks whether one rotation joins it to
+  the image model.
 * Forked byte for byte from [platonic-stitch](https://github.com/sjgant80-hub/platonic-stitch): `src/nn.mjs`,
   `src/jepa.mjs`, `src/kernel.mjs` (and the measurement half of `src/align.mjs`).
 
-## The sealed run
+## The sealed runs
 
 Claims W1–W4 written in `CLAIMS.md` and `src/claims.mjs`, frozen with the kernels, the run script and its config in
-`SEAL.json`, then run on a map the build was never tuned on (`rooms`), three fresh model seeds. The record is
-`data/run.json` (W1, W2, W4) and `data/speed.json` (W3, timed in a browser). The live page re-judges every claim in your
-tab, and a failed claim stays on it in red.
+`SEAL.json`, then run. **Round 2** (seal `a552e4450607`, branch `round-2-seal`): the fresh primary on the `garden` map with
+seeds 6101/6202/6303 is the verdict (`data/run.json`, `data/speed.json`); round 1's map, seeds and salts re-run with the
+round-2 design beside it (`data/run-frozen.json`). **Round 1** (seal `e316f515dfae`, the `rooms` map) is kept as it was run in
+`data/round-1/`. The live page re-judges every claim of both rounds in your tab, and a failed claim stays on it in red.
 
 ```powershell
 node --test test/*.test.mjs               # every kernel, the page build, the ship gate
 node scripts/seal.mjs --check             # nothing sealed has changed
-node scripts/sealed-run.mjs all           # the sealed run (9 jobs in parallel; data/run.json)
+node scripts/sealed-run.mjs all           # round 2's primary (9 jobs in parallel; data/run.json)
+WE_CONFIG=data/sealed-config-frozen.json node scripts/sealed-run.mjs all   # the frozen comparable (bash)
 node scripts/gates.mjs --witness <witness.mjs>   # the mutation gate, every kernel
 node scripts/make-page.mjs                # rebuild index.html (CI demands it is the build)
 ```

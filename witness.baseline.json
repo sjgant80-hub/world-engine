@@ -531,5 +531,77 @@
   "mutation": "> → >=",
   "snippet": "if (!(nF > 1 && nT > 1) || len(fitB) / dB !== nF || len(testB) / dB !== nT) return z;",
   "reason": "equivalent: with a single fit row the whitener finds no variance to keep, so kk = 0 and the same empty report is returned two lines later"
+ },
+ {
+  "source": "planner.mjs",
+  "mutation": "< → <=",
+  "snippet": "for (let n = 0; n < N; n++) for (let h = 0; h < H; h++) {",
+  "reason": "equivalent (round 2): in sampleKeyed the dice are stateless (a hash of key, round, sequence, step), so the extra pass (h = H, or n = N) only writes slot (n+1)·H, which the next sequence's h = 0 overwrites, or one past the end of the typed array, which JavaScript drops; in sample the n = N pass draws after every real draw and writes past the end. The h = H mutant of sample IS killed (the golden stream test); this entry covers the same text on both lines"
+ },
+ {
+  "source": "planner.mjs",
+  "mutation": "< → <=",
+  "snippet": "for (let a = 0; a < nA; a++) out[h * nA + a] = f(f(cnt[a] * inv) + f(keep * f(probs[h * nA",
+  "reason": "equivalent (round 2): the extra a = nA writes slot (h+1)·nA, which the next h's a = 0 overwrites with its real value, or (last h) one past the end of the Float32Array, which JavaScript drops"
+ },
+ {
+  "source": "align.mjs",
+  "mutation": "> → >=",
+  "snippet": "if (!(len(flat) === n * d) || !(nFit > 1) || !(n > nFit) || !(t > 0) || !(d > 0)) return n",
+  "reason": "equivalent (round 2): the two surviving readings are n ≥ nFit and t ≥ 0; with n = nFit the test-row mean divides by zero and with t = 0 there is no target variance, and either way the last line's variance guard returns the same null. nFit ≥ 1 and d ≥ 0 are killed by tests"
+ },
+ {
+  "source": "align.mjs",
+  "mutation": "|| → &&",
+  "snippet": "if (!(len(flat) === n * d) || !(nFit > 1) || !(n > nFit) || !(t > 0) || !(d > 0)) return n",
+  "reason": "equivalent (round 2): the surviving pairing joins n ≤ nFit with t ≤ 0, two refusals that the final variance guard also makes (no rows to score, or no target variance), so the same null comes back; the pairings with a width mismatch, one fit row or no features are killed by tests"
+ },
+ {
+  "source": "align.mjs",
+  "mutation": "&& → ||",
+  "snippet": "const n = Array.isArray(T) ? T.length : 0, t = n && Array.isArray(T[0]) ? T[0].length : 0;",
+  "reason": "equivalent (round 2): with no rows both readings give t = 0; with rows that are not arrays the mutant reads .length of a number (undefined, refused by the t > 0 guard) or of a string (its characters make every product NaN, refused by the variance guard): null either way"
+ },
+ {
+  "source": "align.mjs",
+  "mutation": "> → >=",
+  "snippet": "let p = c; for (let r = c + 1; r < D; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = ",
+  "reason": "equivalent: on an exact tie in pivot magnitude the later row is taken; partial pivoting is equally stable with either, and the solved system is the same"
+ },
+ {
+  "source": "align.mjs",
+  "mutation": "> → >=",
+  "snippet": "return st > 1e-9 * (n - nFit) * t ? 1 - ss / st : null;",
+  "reason": "equivalent in effect: total variance exactly equal to the 1e-9 floor is a measure-zero event (t = 0 never reaches this line); both readings return the same R² for every real target"
+ },
+ {
+  "source": "align.mjs",
+  "mutation": "< → <=",
+  "snippet": "for (let i = 0; i < nFit; i++) for (let a = 0; a < D; a++) { const xa = X[i][a]; for (let ",
+  "reason": "equivalent: the extra iteration (index = length) writes one past the end of a typed array, which JavaScript drops silently; every in-range element is computed exactly as before (the b ≤ D and c ≤ t readings: A rows and B rows are Float64Arrays of length D and t). The i ≤ nFit reading is killed by the golden value and a ≤ D throws"
+ },
+ {
+  "source": "align.mjs",
+  "mutation": "< → <=",
+  "snippet": "for (let j = 0; j < D; j++) A[c][j] /= v; for (let j = 0; j < t; j++) B[c][j] /= v;",
+  "reason": "equivalent: the extra iteration (index = length) writes one past the end of a typed array, which JavaScript drops silently; every in-range element is computed exactly as before (A[c] has length D, B[c] length t)"
+ },
+ {
+  "source": "align.mjs",
+  "mutation": "< → <=",
+  "snippet": "for (let r = 0; r < D; r++) if (r !== c) { const f = A[r][c]; if (f === 0) continue; for (",
+  "reason": "equivalent: the extra iteration (index = length) writes one past the end of a typed array, which JavaScript drops silently; every in-range element is computed exactly as before (the inner j ≤ D and j ≤ t readings; r ≤ D throws and is killed)"
+ },
+ {
+  "source": "align.mjs",
+  "mutation": "< → <=",
+  "snippet": "const mu = new Float64Array(t); for (let i = nFit; i < n; i++) for (let c = 0; c < t; c++)",
+  "reason": "equivalent: the extra iteration (index = length) writes one past the end of a typed array, which JavaScript drops silently; every in-range element is computed exactly as before (the c ≤ t reading: mu has length t; i ≤ n throws and is killed)"
+ },
+ {
+  "source": "world.mjs",
+  "mutation": "< → <=",
+  "snippet": "for (let b = 0; b < m.mass.length; b++) { if (b === s[3] || k >= open.length) continue; n[",
+  "reason": "equivalent (round 2): the extra b = mass.length writes the two slots past the end of the state's Int16Array (length 4 + 2 per box), which JavaScript drops; its k++ comes after every real box is placed"
  }
 ]

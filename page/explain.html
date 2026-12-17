@@ -35,16 +35,16 @@
       <p><b>Slowness.</b> One step of the world is a short distance in z. With SIGReg spreading the space, distance in z comes to track how many steps apart two states are, which is what a planner needs to steer.</p>
       <p><b>The planner</b> samples 256 action sequences 8 steps long, rolls every one forward inside the predictor, scores each by how close its imagined future comes to the goal's z, and refits on the best 24. Three rounds, then it takes the first action and plans again.</p>
       <p><b>The baseline</b> is the same planner over a pixel world model that predicts whole next frames. It must imagine 768 numbers per step where the latent planner imagines 32.</p>
-      <p><b>On the GPU.</b> All futures of one planning round run in ONE WebGPU dispatch, one workgroup per future, the same kernel for both planners. Before the page uses it, it checks it against the gated CPU kernel on a sample batch.</p>
+      <p><b>On the GPU, the whole planner.</b> Every round of a plan (draw the 256 action sequences, imagine each one forward, score, rank, keep the best 24, refit) runs on your graphics chip in ONE submission, and the plan comes back in ONE readback: the same kernel for both planners. The dice are a counter hash, the same draw on the GPU and in the gated CPU kernel, so before the page uses the GPU planner it replays one whole plan on the CPU and checks every round: the same sequences, the same scores, the same refit, the same kept plan. If they ever disagree, the page plans on the CPU and says so.</p>
     </div></details>
 
     <details class="honest reveal" id="blueprint"><summary>THE BLUEPRINT · organ by organ, and who it builds on</summary><div class="in">
       <p><b>src/world.mjs</b> — the dynamic world: physics, the image and text views with their nuisance, your map and your words, goals and shortest walks.</p>
       <p><b>src/nn.mjs, src/jepa.mjs, src/kernel.mjs</b> — forked byte for byte from platonic-stitch: hand-written backprop over one gemm, AdamW, LeJEPA with SIGReg, the rotation maths. Every kernel here is mutation-gated again in this build (data/gates.json); GitHub's CI re-runs the gate on all but src/kernel.mjs, whose gate ran on the build's own Linux machine and whose bytes CI pins by hash.</p>
-      <p><b>src/predictor.mjs</b> — the cell encoder, the action-conditioned predictor, the pixel baseline, training, held-out scoring, and the bundle format.</p>
+      <p><b>src/predictor.mjs</b> — the cell encoder, the clause reader (the text model's encoder, round 2), the action-conditioned predictor, the pixel baseline, training, held-out scoring, and the bundle format.</p>
       <p><b>src/planner.mjs</b> — the Cross-Entropy Method, batched rollouts, the MPC loop, and the drawing probe that turns an imagined z back into a cell on the map (drawing only: the planner never reads it).</p>
       <p><b>src/claims.mjs</b> — the four claims, each worked out from the recorded run, re-run in your tab by "Judge the run again".</p>
-      <p><b>page/rollout-gpu.js, page/gpu.js</b> — the WebGPU rollout kernel and matrix multiply. The page inlines every kernel into one file that works offline.</p>
+      <p><b>page/cem-gpu.js, page/gpu.js</b> — the whole planner on WebGPU (sample, imagine, score, rank, refit, every round in one submission) with its round-by-round check against the CPU kernel, and the matrix multiply that trains in your tab. The page inlines every kernel into one file that works offline.</p>
       <p>Powered by the Konomi architecture, created by Thomas Frumkin.</p>
       <p>DSI (Distributed Synthetic Intelligence) and GEP by Gary W. Floyd, Lumiea Systems Research Division — ThunderStruck Service LLC.</p>
       <p>The research it builds on: Balestriero and LeCun's LeJEPA objective and their Platonic Representation work (arXiv 2610.39302), as built in <a href="https://sjgant80-hub.github.io/platonic-stitch/">platonic-stitch</a>, and LeCun's proposal of a world model that plans in its own latent space.</p>
@@ -57,6 +57,7 @@
       <p><b>The pixel baseline had its fair chance.</b> At learning rates 0.0003, 0.001 and 0.003, at width 512 and at batch 64, the pixel world model's frame error ended equal to "nothing changes" every time: the agent is 12 of 768 numbers, and sensor noise it cannot predict outweighs the motion it could. This is the case for predicting in a learned latent space instead of in pixels.</p>
       <p><b>The sealed test.</b> Claims written first, kernels sealed by hash, three model seeds, a map the build was never tuned on, fresh episodes. The numbers above are that run; failures stay on the page.</p>
       <p><b>Alignment survives dynamics.</b> A text world model is trained on the same transitions, separately. One orthogonal rotation, fitted on 300 paired states, then carries text embeddings into the image model's space; W4 tests that exact-state retrieval through it holds.</p>
+      <p><b>Round 2, what changed and why.</b> Round 1 left two claims red, each with a measured cause. W3: every planning round brought its scores back from the GPU before the next could start, and in the browser that timed it each trip back cost 32–51 ms, so the latent planner mostly waited. Round 2 moves the whole planner onto the GPU, one readback per plan. W4: measured further, the text world model carried neither the agent's cell nor the box layout; its encoder was one flat network over 48 fixed word slots, and the sentences shuffle their clauses. Round 2 reads a sentence clause by clause through one shared network and sums the clause codes, as the image encoder reads a frame cell by cell. Two training changes were tried in development and dropped before the seal (mixing fresh rooms into each batch; grouping by agent instead of by room), with the numbers in CLAIMS.md. The bars did not move. The round-2 verdict is a fresh map and fresh seeds; round 1's map and seeds were re-run with the round-2 design beside it, so the change shows like for like.</p>
     </div></details>
 
     <details class="honest reveal" id="brochure"><summary>FOR YOUR BUSINESS · the brochure: roles, costs, security, roll-out, risks</summary><div class="in">
@@ -76,7 +77,7 @@
     </div></details>
 
     <details class="honest reveal" id="sealed"><summary>THE SEALED RUN · protocol and every seed</summary><div class="in">
-      <p><b>Order of work.</b> CLAIMS.md and src/claims.mjs written; every kernel and the claims hashed into SEAL.json; then the run, on a map the build was never tuned on, with model seeds and data seeds never used while building.</p>
+      <p><b>Order of work.</b> CLAIMS.md and src/claims.mjs written; every kernel, the GPU planner and the claims hashed into SEAL.json and pushed; then the run, on a map the build was never tuned on, with model seeds and data seeds never used while building. Round 2 did this again (seal a552e4450607, the garden map, seeds 6101, 6202, 6303); round 1's seal, configuration and records are kept unchanged in data/round-1/.</p>
       <p><b>A seed</b> fixes the random start of one training run; three seeds are three independent trainings of the same design, so a claim has to hold three times.</p>
       <p><b>Per seed:</b> an image world model, a text world model and a pixel world model, each trained from scratch on that seed's experience; held-out transitions for W1; the same planning episodes for latent and pixel MPC for W2; 300 + 300 held-out states for W4. W3 is timed in a browser and saved as data/speed.json.</p>
       <div id="sealedTable">Sealing now.</div>
@@ -92,7 +93,7 @@
 
     <details class="honest reveal" id="limits"><summary>WHAT IT DOES NOT CLAIM</summary><div class="in">
       <p><b>Grid worlds.</b> Worlds are grids of 4 to 10 cells a side with up to four boxes, seen as 2×2-pixel cells.</p>
-      <p><b>One sealed map.</b> The sealed numbers are for one map and three seeds; your own world gets its own numbers when you train it here.</p>
+      <p><b>Sealed maps.</b> The round-2 verdict is one map (garden) and three seeds, with round 1's map re-run beside it; your own world gets its own numbers when you train it here.</p>
       <p><b>Small models.</b> The encoder and predictor are small multilayer networks trained in minutes, sized to train in a browser tab.</p>
       <p><b>The probe draws.</b> The gold lines come from a linear read-out of z, fitted only to draw; the planner never sees it.</p>
     </div></details>

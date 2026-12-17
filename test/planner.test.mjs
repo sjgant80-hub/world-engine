@@ -170,3 +170,13 @@ test('the probe\'s ridge leaves the intercept alone', () => {
   const p = L.fitProbe(Z, T, n, k, 1e9);
   near(p.W[0], 0, 1e-6); near(p.W[2 * k], 5 + meanZ0, 1e-6, 'intercept = the mean target'); near(p.W[2 * k + 1], -2, 1e-6);
 });
+
+test('round 2 · exact edges: dice on exactly 0 never draw a zero-mass action; the old sampler\'s stream; an episode on the goal column only is not a success', async () => {
+  assert.equal(L.hashU(12660342, 0, 0, 0), 0, 'this key\'s first die lands exactly on 0');
+  assert.deepEqual(Array.from(L.sampleKeyed(Float32Array.from([0, 1, 0, 0, 0, 0]), 1, 1, 6, 12660342, 0)), [1], 'a zero-mass action is never drawn, even on a 0');
+  assert.deepEqual(Array.from(L.sample(Float64Array.from([0.2, 0.3, 0.1, 0.1, 0.2, 0.1, 0.5, 0, 0, 0.25, 0.25, 0]), 3, 2, 6, mulberry32(11))), [2, 3, 3, 3, 4, 3], 'golden: the drawing sampler\'s stream');
+  const m = W.parseMap('#####\n#A..#\n#...#\n#...#\n#####'), model = P.newWorldModel(m, 'image', 1, { hidden: 8, feat: 4, projHidden: 4, k: 3, predHidden: 4, patchDim: 2, group: 2 });
+  const west = async (seqs, N) => Float32Array.from({ length: N }, (_, n) => (seqs[n] === 2 ? 0 : 1));
+  const r = await L.runEpisode(be, model, m, { start: m.start, gx: 1, gy: 3, dist: 2 }, { seed: 1, budget: 2, N: 64, H: 1, iters: 1, rollout: west });
+  assert.deepEqual(r.path, [[1, 1], [1, 1], [1, 1]], 'it walks into the west wall'); assert.equal(r.success, false, 'the right column on the wrong row is not the goal');
+});

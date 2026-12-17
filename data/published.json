@@ -1,1 +1,6 @@
-{ "v": "world-engine-published/1", "run": true }
+{
+ "v": "world-engine-published/2",
+ "run": true,
+ "round": 2,
+ "note": "round 2 results published: the fresh primary data/run.json is the verdict; data/run-frozen.json is the frozen comparable; round 1 kept in data/round-1/"
+}
