@@ -65,12 +65,13 @@ function cellAt(ev) {
 }
 
 // ---- the world -----------------------------------------------------------------------------------------------------------
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 function setWorld(m, key, note) {
   if (S.busy) S.stop = true;
   S.m = m; S.worldKey = key; S.s = Int16Array.from(m.start); S.goal = null; S.trail = []; S.trail2 = []; S.futures = [];
   S.model = null; S.pixel = null; S.probe = null; S.roll = null; S.rollPix = null; S.origin = '';
   $('hudModel').textContent = 'none';
-  $('worldOut').innerHTML = note || `${m.W}×${m.H} cells · ${m.mass.filter((w) => w < 2).length} light crates · ${m.mass.filter((w) => w >= 2).length} heavy blocks · the agent is a ${esc(m.names.agent[0])}`;
+  $('worldOut').innerHTML = note || `${m.W}×${m.H} cells · ${count(m.mass.filter((w) => w < 2).length, 'light crate')} · ${count(m.mass.filter((w) => w >= 2).length, 'heavy block')} · the agent is a ${esc(m.names.agent[0])}`;
   draw();
 }
 function pickWorld() {
