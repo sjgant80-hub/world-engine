@@ -1,0 +1,26 @@
+{
+ "5101": {
+  "exact": 0.023333333333333334,
+  "sameAgentCell": 0.10666666666666667,
+  "sameBoxLayout": 0.023333333333333334,
+  "sameHeading": 0.37666666666666665,
+  "agentCellChance": 0.03333333333333333,
+  "layoutsAreUnique": false
+ },
+ "5202": {
+  "exact": 0.0033333333333333335,
+  "sameAgentCell": 0.08666666666666667,
+  "sameBoxLayout": 0.0033333333333333335,
+  "sameHeading": 0.23666666666666666,
+  "agentCellChance": 0.03333333333333333,
+  "layoutsAreUnique": false
+ },
+ "5303": {
+  "exact": 0.02666666666666667,
+  "sameAgentCell": 0.14666666666666667,
+  "sameBoxLayout": 0.02666666666666667,
+  "sameHeading": 0.20666666666666667,
+  "agentCellChance": 0.03333333333333333,
+  "layoutsAreUnique": false
+ }
+}

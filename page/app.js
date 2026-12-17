@@ -8,19 +8,22 @@ const live = typeof window !== 'undefined' && typeof window.requestAnimationFram
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const median = (xs) => { const v = xs.filter(Number.isFinite).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : NaN; };
-const S = { run: null, verdicts: [], crystal: null, worldKey: 'warehouse', m: null, s: null, goal: null, model: null, pixel: null, probe: null,
+const S = { gates: null, run: null, verdicts: [], crystal: null, worldKey: 'warehouse', m: null, s: null, goal: null, model: null, pixel: null, probe: null,
   be: null, gpu: null, roll: null, rollPix: null, busy: false, stop: false, trail: [], trail2: [], futures: [], futuresN: 0, speed: null, trainedSteps: 0, origin: '' };
 const PLAN = PLANNER.PLAN;
 
 // ---- the result: receipts, claims, crystal ----------------------------------------------------------------------------------
 function render() {
   S.verdicts = CLAIMS.verdicts(S.run);
-  const rc = CLAIMS.receipts(S.run);
+  const rc = CLAIMS.receipts(S.run), g = S.gates;
+  if (g && g.clean) rc.push({ was: `${g.total}`, now: `${g.killed}`, label: `Planted bugs caught by the mutation gate, of ${g.total}, across ${Object.keys(g.files).length} files: 0 survived, ${g.total - g.killed} reviewed as equivalent, each with its written reason`, src: 'data/gates.json' });
   $('receipts').innerHTML = rc.length ? rc.map((r) => `<div class="stat reveal"><div class="n"><span class="was">${esc(r.was)}</span><span class="arrow">→</span><span class="now">${esc(r.now)}</span></div><div class="lab">${esc(r.label)}</div><a class="src" href="${esc(r.src)}">receipt: ${esc(r.src)} ↗</a></div>`).join('')
     : `<div class="stat reveal"><div class="n"><span class="wait">—</span></div><div class="lab">The sealed run. ${SEALING}</div></div>`;
   $('claimStack').innerHTML = S.verdicts.map((v) => `<div class="srow ${v.pass === false ? 'red' : v.pass === null ? 'gold' : ''}"><div class="d">${v.id}</div><div class="nm"><b>${esc(v.name)}</b><span>${esc(v.result)}</span><span>bar: ${esc(v.bar)}</span>${v.pass === true ? '<span class="tag cy">pass</span>' : v.pass === false ? '<span class="tag rd">fail · kept</span>' : SEALING}</div></div>`).join('');
   const ss = CLAIMS.seeds(S.run), pc = (a, b) => (b > 0 ? `${a}/${b}` : '–'), f4 = (x) => (Number.isFinite(x) ? x.toFixed(4) : '–'), p1 = (x) => (Number.isFinite(x) ? `${(100 * x).toFixed(1)}%` : '–');
   $('sealedTable').innerHTML = ss.length ? `<table class="t"><tr><th>seed</th><th>W1 error: trained · copy · random · shuffled</th><th>W2 goals: latent · pixel</th><th>W4 R@1 · chance · residual (untrained)</th></tr>${ss.map((s) => `<tr><td>${esc(s.seed)}</td><td>${f4(s.w1.trained)} · ${f4(s.w1.copy)} · ${f4(s.w1.random)} · ${f4(s.w1.shuffled)}</td><td>${pc(s.w2.latent.success, s.w2.latent.n)} · ${pc(s.w2.pixel.success, s.w2.pixel.n)}</td><td>${p1(s.w4.trained.r1)} · ${p1(s.w4.chance)} · ${f4(s.w4.trained.residual)} (${f4(s.w4.untrained.residual)})</td></tr>`).join('')}</table>` : `<p>The sealed run has not been recorded yet. ${SEALING}</p>`;
+  const dg = S.w4diag, ds = dg ? Object.entries(dg) : [];
+  $('w4why').innerHTML = ds.length ? `<b>Why W4 is red, measured.</b> Through the one rotation, the image state found for a sentence has the right agent cell ${ds.map(([, d]) => p1(d.sameAgentCell)).join(' / ')} of the time (chance ${p1(ds[0][1].agentCellChance)}), but the right box layout only ${ds.map(([, d]) => p1(d.sameBoxLayout)).join(' / ')}: the agent crosses between image and text, the box layout does not. Our reading: room-grouped training, which taught both encoders to see the agent, leaves the box layout weakly encoded. Exploratory, after the seal (data/w4-diagnose.json).` : 'The W4 breakdown appears here once the sealed run is on file.';
   const n = (p) => S.verdicts.filter((v) => v.pass === p).length;
   $('facet').innerHTML = S.run ? `${n(true)} claims passed · ${n(false)} failed and kept · ${n(null)} sealing · point at a face` : 'Sealing now · the gold faces are its claims';
   if (S.crystal) S.crystal.setFaces(Array.from({ length: 32 }, (_, i) => { const v = S.verdicts[i % Math.max(1, S.verdicts.length)]; return !v ? 0 : v.pass === true ? 1 : v.pass === false ? 3 : 2; }));
@@ -301,6 +304,7 @@ function costCase() {
 }
 const SLOW = 0.3;
 const ready = (async () => {
+  S.gates = await getJSON('data/gates.json'); S.w4diag = await getJSON('data/w4-diagnose.json');
   const published = await getJSON('data/published.json');
   S.run = published && published.run ? await getJSON('data/run.json') : null;
   if (S.run) { const sp = await getJSON('data/speed.json'); if (sp) S.run = { ...S.run, speed: sp }; }

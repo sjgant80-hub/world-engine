@@ -50,6 +50,7 @@
       <p><b>The question.</b> Can a small world model, trained from scratch in a browser tab on a stranger's own world, plan better and faster in its own latent space than a planner that imagines in pixels?</p>
       <p><b>The design.</b> An encoder and an action-conditioned predictor trained with LeJEPA and SIGReg on two-view transitions, with a slowness term and room-grouped batches; latent MPC by the Cross-Entropy Method; a pixel world model of the same form as the baseline, with the same planner, budget and goals.</p>
       <p><b>What it found while it was built.</b> Trained on random rooms, the image encoder identified every state perfectly yet ignored the agent: box layouts alone spread the batch, so the predictor learned "nothing changes" and planning failed. Grouping experience by room made the agent the thing that varies; the predictor then beat "nothing changes" and planning began to reach goals.</p>
+      <p><b>The pixel baseline had its fair chance.</b> At learning rates 0.0003, 0.001 and 0.003, at width 512 and at batch 64, the pixel world model's frame error ended equal to "nothing changes" every time: the agent is 12 of 768 numbers, and sensor noise it cannot predict outweighs the motion it could. This is the case for predicting in a learned latent space instead of in pixels.</p>
       <p><b>The sealed test.</b> Claims written first, kernels sealed by hash, three model seeds, a map the build was never tuned on, fresh episodes. The numbers above are that run; failures stay on the page.</p>
       <p><b>Alignment survives dynamics.</b> A text world model is trained on the same transitions, separately. One orthogonal rotation, fitted on 300 paired states, then carries text embeddings into the image model's space; W4 tests that exact-state retrieval through it holds.</p>
     </div></details>
@@ -74,6 +75,7 @@
       <p><b>Order of work.</b> CLAIMS.md and src/claims.mjs written; every kernel and the claims hashed into SEAL.json; then the run, on a map the build was never tuned on, with model seeds and data seeds never used while building.</p>
       <p><b>Per seed:</b> an image world model, a text world model and a pixel world model, each trained from scratch on that seed's experience; held-out transitions for W1; the same planning episodes for latent and pixel MPC for W2; 300 + 300 held-out states for W4. W3 is timed in a browser and saved as data/speed.json.</p>
       <div id="sealedTable">Sealing now.</div>
+      <p id="w4why">Sealing now.</p>
     </div></details>
 
     <details class="honest reveal" id="limits"><summary>WHAT IT DOES NOT CLAIM</summary><div class="in">
