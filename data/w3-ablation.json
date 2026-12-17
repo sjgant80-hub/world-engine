@@ -1,0 +1,49 @@
+{
+ "v": "world-engine-w3-ablation/1",
+ "round": 2,
+ "reported": "no bar; after the sealed timing; exploratory",
+ "at": "2026-12-17T15:29:07.994Z",
+ "how": "the live page, garden model, fresh profiles over CDP; round 1's rollout kernel (git e70c91f page/rollout-gpu.js, one dispatch per CEM round, 3 readbacks per plan) injected into the same tab; 10 episodes, first dropped, each plan timed in both designs for both planners, interleaved; then the page's own control as a second reading",
+ "conditions": "processor ~30% busy with other sessions' background work, no local model loaded (quieter than the sealed timing, 43-55%)",
+ "readings": [
+  {
+   "browser": "Google Chrome",
+   "ms": {
+    "latent1": 20.6,
+    "latent3": 24.1,
+    "pixel1": 341.3,
+    "pixel3": 278.7,
+    "n": 9
+   },
+   "oneReadbackRatio": 16.6,
+   "threeReadbackRatio": 11.6,
+   "bestEachRatio": 13.5,
+   "control": {
+    "latentMs": 13.299999997019768,
+    "pixelMs": 267.6000000014901,
+    "ratio": 20.1,
+    "floorMs": 0.6999999955296516
+   }
+  },
+  {
+   "browser": "Microsoft Edge",
+   "ms": {
+    "latent1": 14.5,
+    "latent3": 20.9,
+    "pixel1": 259.8,
+    "pixel3": 214.3,
+    "n": 9
+   },
+   "oneReadbackRatio": 17.9,
+   "threeReadbackRatio": 10.3,
+   "bestEachRatio": 14.8,
+   "control": {
+    "latentMs": 14,
+    "pixelMs": 224.5,
+    "ratio": 16,
+    "floorMs": 0.6000000014901161
+   }
+  }
+ ],
+ "finding": "one readback speeds the latent planner (Chrome 24.1 to 20.6 ms, Edge 20.9 to 14.5 ms), but the whole-planner kernel is SLOWER for the pixel planner than round 1's path (341.3 vs 278.7 ms, 259.8 vs 214.3 ms), which flatters the one-readback ratio; each planner at its own best is 13.5x (Chrome) and 14.8x (Edge). Likely cause, not yet measured: the whole-planner kernel bakes the 8-step horizon in as a constant, so the compiler can unroll the large pixel layers."
+}
