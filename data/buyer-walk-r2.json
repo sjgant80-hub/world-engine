@@ -16,5 +16,16 @@
   }
  ],
  "model": "qwen2.5:7b (local, on the builder's laptop; nothing sent out)",
- "finding": "both personas copied round 1's list of gaps (printed on the page as 'They could not find: ...') as if those gaps were still open; every one of the eleven was already answered on the page. Fix: the BUYERS WALKED IT section now names, for each past gap, where its answer sits."
+ "finding": "both personas copied round 1's list of gaps (printed on the page as 'They could not find: ...') as if those gaps were still open; every one of the eleven was already answered on the page. Fix: the BUYERS WALKED IT section now names, for each past gap, where its answer sits.",
+ "rewalk": {
+  "after": "the BUYERS WALKED IT fix (live a31da34)",
+  "readings": [
+   {
+    "persona": "Robotics engineer who will actually use it",
+    "focus": "Can I load my own floor plan, train, plan, and take the model with me? What still fails, in plain words?",
+    "reading": "- **What the product does:** The product allows users to create a world model in their browser, which can learn from an environment and plan actions within that environment. Users can load their own floor plans, train the model, and export it for use on other devices.\n\n- **Gaps:**\n  - **Clarity:** The page could be more clear about the specific steps required to load a custom floor plan and the exact format needed.\n  - **Missing:** There is no explicit mention of the file format for custom floor plans or how to name objects within the floor plan.\n  - **Confusing:** The term \"latent MPC\" is used without a clear explanation, which could be confusing for new users.\n  - **Untrustworthy:** The page does not provide a clear explanation of how the model handles changes in the environment, such as moving boxes or changing the layout.\n  - **Stopping purchase:** The lack of detailed instructions on how to load and name objects in a custom floor plan could deter some users.\n\n- **First click:** \"Use my world\" to load a custom floor plan and see how it works."
+   }
+  ],
+  "answered": "no longer read round 1's answered gaps as open; asked for the words-box format and what happens when boxes move (both added to START HERE); 'latent MPC' was already explained in START HERE's first lines"
+ }
 }
