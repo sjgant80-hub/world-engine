@@ -12,6 +12,21 @@ import { encode, observe, withActions } from './predictor.mjs';
 
 export const PLAN = { N: 256, H: 8, iters: 3, elites: 24, alpha: 0.75, early: 0.02 };
 
+// THE SAMPLER'S DICE are a counter hash (PCG), not a stream: the draw for (plan key, CEM round, sequence n, step h) is the same
+// number wherever it is computed, so the GPU planner (page/cem-gpu.js) and this file draw the SAME sequences and the page can
+// check one against the other draw for draw. 24-bit uniforms in [0, 1), exact in f32.
+const pcg = (v0) => { const v = (Math.imul(v0 >>> 0, 747796405) + 2891336453) >>> 0; const w = Math.imul(((v >>> ((v >>> 28) + 4)) ^ v) >>> 0, 277803737) >>> 0; return ((w >>> 22) ^ w) >>> 0; };
+function hashU(key, it, n, h) { return (pcg((pcg((pcg((pcg(h) + n) >>> 0) + it) >>> 0) ^ key) >>> 0) >>> 8) / 16777216; }
+// sampleKeyed(probs H×nA (f32), N, H, nA, key, it) → Int32Array N×H: one categorical draw per step, walked in f32 as the GPU walks it
+function sampleKeyed(probs, N, H, nA, key, it) {
+  const seqs = new Int32Array(N * H), f = Math.fround;
+  for (let n = 0; n < N; n++) for (let h = 0; h < H; h++) {
+    let u = hashU(key, it, n, h), a = 0;
+    while (a < nA - 1 && u >= f(probs[h * nA + a])) { u = f(u - f(probs[h * nA + a])); a++; }
+    seqs[n * H + h] = a;
+  }
+  return seqs;
+}
 // sample(probs H×nA, N, rng) → Int32Array N×H of actions, one categorical draw per step
 function sample(probs, N, H, nA, rng) {
   const seqs = new Int32Array(N * H);
@@ -23,23 +38,26 @@ function sample(probs, N, H, nA, rng) {
   return seqs;
 }
 // refit(probs, seqs, costs) → new probs: the action frequencies of the elite sequences, smoothed into the old distribution
+// Worked in f32 (alpha/E and 1 − alpha rounded once), as the GPU works it.
 function refit(probs, seqs, costs, N, H, nA, elites, alpha) {
   const order = Array.from({ length: N }, (_, i) => i).sort((a, b) => costs[a] - costs[b] || a - b).slice(0, Math.max(1, Math.min(N, elites)));
-  const out = new Float64Array(H * nA);
+  const f = Math.fround, inv = f(alpha / order.length), keep = f(1 - alpha), out = new Float32Array(H * nA);
   for (let h = 0; h < H; h++) {
     const cnt = new Float64Array(nA);
     for (const i of order) cnt[seqs[i * H + h]] += 1;
-    for (let a = 0; a < nA; a++) out[h * nA + a] = alpha * cnt[a] / order.length + (1 - alpha) * probs[h * nA + a];
+    for (let a = 0; a < nA; a++) out[h * nA + a] = f(f(cnt[a] * inv) + f(keep * f(probs[h * nA + a])));
   }
   return { probs: out, best: order[0] };
 }
-// cem(rollout, opts) → { seq, cost, probs, history }. rollout(seqs, N, H) → costs (lower is better).
+function planKey(o) { if (Number.isInteger(o.key)) return o.key >>> 0; const rng = o.rng || mulberry32(o.seed || 1); return Math.floor(rng() * 4294967296) >>> 0; }
+// cem(rollout, opts) → { seq, cost, probs, history }. rollout(seqs, N, H) → costs (lower is better). The plan's dice key is
+// opts.key, or one draw from opts.rng / opts.seed.
 async function cem(rollout, opts) {
-  const o = { ...PLAN, ...(opts || {}) }, nA = N_ACTIONS, rng = o.rng || mulberry32(o.seed || 1);
-  let probs = new Float64Array(o.H * nA).fill(1 / nA), best = { cost: Infinity, seq: new Int32Array(o.H) };
+  const o = { ...PLAN, ...(opts || {}) }, nA = N_ACTIONS, key = planKey(o);
+  let probs = new Float32Array(o.H * nA).fill(1 / nA), best = { cost: Infinity, seq: new Int32Array(o.H) };
   const history = [];
   for (let it = 0; it < o.iters; it++) {
-    const seqs = sample(probs, o.N, o.H, nA, rng), costs = await rollout(seqs, o.N, o.H);
+    const seqs = sampleKeyed(probs, o.N, o.H, nA, key, it), costs = await rollout(seqs, o.N, o.H);
     const r = refit(probs, seqs, costs, o.N, o.H, nA, o.elites, o.alpha);
     probs = r.probs;
     if (costs[r.best] < best.cost) best = { cost: costs[r.best], seq: seqs.slice(r.best * o.H, (r.best + 1) * o.H) };
@@ -71,6 +89,8 @@ async function rolloutCosts(be, mlp, start, goal, seqs, N, H, d, early, keep) {
 // plan(be, model, startVec, goalVec, opts) → the CEM result over the model's own space (latent z, or pixels for the baseline)
 async function plan(be, model, start, goal, opts) {
   const o = { ...PLAN, ...(opts || {}) }, d = start.length;
+  // o.whole(start, goal, key): a planner that runs the WHOLE CEM itself (the page's GPU planner) — same dice, same answer shape
+  if (typeof o.whole === 'function') return o.whole(start, goal, planKey(o));
   const rollout = o.rollout || ((seqs, N, H) => rolloutCosts(be, model.pred, start, goal, seqs, N, H, d, o.early, false));
   return cem(rollout, o);
 }
@@ -128,6 +148,9 @@ const safe = (fn) => (...a) => {
   try { const r = fn(...a); return r && typeof r.then === 'function' ? r.then(undefined, bad) : r; } catch (e) { return bad(e); }
 };
 const sampleSafe = safe(sample);
+const sampleKeyedSafe = safe(sampleKeyed);
+const hashUSafe = safe(hashU);
+const planKeySafe = safe(planKey);
 const refitSafe = safe(refit);
 const cemSafe = safe(cem);
 const residualStepSafe = safe(residualStep);
@@ -137,4 +160,4 @@ const viewsSafe = safe(views);
 const runEpisodeSafe = safe(runEpisode);
 const fitProbeSafe = safe(fitProbe);
 const readProbeSafe = safe(readProbe);
-export { sampleSafe as sample, refitSafe as refit, cemSafe as cem, residualStepSafe as residualStep, rolloutCostsSafe as rolloutCosts, planSafe as plan, viewsSafe as views, runEpisodeSafe as runEpisode, fitProbeSafe as fitProbe, readProbeSafe as readProbe };
+export { sampleSafe as sample, sampleKeyedSafe as sampleKeyed, hashUSafe as hashU, planKeySafe as planKey, refitSafe as refit, cemSafe as cem, residualStepSafe as residualStep, rolloutCostsSafe as rolloutCosts, planSafe as plan, viewsSafe as views, runEpisodeSafe as runEpisode, fitProbeSafe as fitProbe, readProbeSafe as readProbe };

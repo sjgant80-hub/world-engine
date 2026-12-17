@@ -61,3 +61,24 @@ export function rotationReport(fitA, fitB, testA, testB, dA, dB, k = 32) {
   return { k: kk, residualFit: res(fb, fa), residual: res(tb, ta), r1: ret.top1, r5: ret.top5, mrr: ret.mrr, mutual: mutualKNN(TA, TB, 10), Q };
 }
 export const featRows = rows;
+
+// probeR2(flat n×d features, targets rows, nFit, d, lambda) → R² of a ridge read-out fitted on the first nFit rows and scored on the rest:
+// how much of a property (the agent's cell, the box layout) an encoder carries LINEARLY, the only way a rotation can carry it. Reported, no bar.
+export function probeR2(flat, T, nFit, d, lambda = 0.1) {
+  const n = Array.isArray(T) ? T.length : 0, t = n && Array.isArray(T[0]) ? T[0].length : 0;
+  if (!(len(flat) === n * d) || !(nFit > 1) || !(n > nFit) || !(t > 0) || !(d > 0)) return null;
+  const D = d + 1, X = rows(flat, n, d).map((r) => [...r, 1]), A = Array.from({ length: D }, () => new Float64Array(D)), B = Array.from({ length: D }, () => new Float64Array(t));
+  for (let i = 0; i < nFit; i++) for (let a = 0; a < D; a++) { const xa = X[i][a]; for (let b = 0; b < D; b++) A[a][b] += xa * X[i][b]; for (let c = 0; c < t; c++) B[a][c] += xa * T[i][c]; }
+  for (let a = 0; a < d; a++) A[a][a] += lambda;
+  for (let c = 0; c < D; c++) {                                   // Gauss–Jordan, partial pivoting
+    let p = c; for (let r = c + 1; r < D; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]]; [B[c], B[p]] = [B[p], B[c]];
+    const v = A[c][c]; if (Math.abs(v) < 1e-12) return null;
+    for (let j = 0; j < D; j++) A[c][j] /= v; for (let j = 0; j < t; j++) B[c][j] /= v;
+    for (let r = 0; r < D; r++) if (r !== c) { const f = A[r][c]; if (f === 0) continue; for (let j = 0; j < D; j++) A[r][j] -= f * A[c][j]; for (let j = 0; j < t; j++) B[r][j] -= f * B[c][j]; }
+  }
+  const mu = new Float64Array(t); for (let i = nFit; i < n; i++) for (let c = 0; c < t; c++) mu[c] += T[i][c] / (n - nFit);
+  let ss = 0, st = 0;
+  for (let i = nFit; i < n; i++) for (let c = 0; c < t; c++) { let y = 0; for (let a = 0; a < D; a++) y += X[i][a] * B[a][c]; ss += (y - T[i][c]) ** 2; st += (T[i][c] - mu[c]) ** 2; }
+  return st > 1e-9 * (n - nFit) * t ? 1 - ss / st : null;
+}

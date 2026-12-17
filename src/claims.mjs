@@ -36,11 +36,19 @@ function w2(ss) {
   return { pass: ok, result: `goals reached, latent vs pixel, per seed: ${r.join(' · ')}` };
 }
 // W3 — in the browser, on one backend, the same planner budget: pixel time per plan ÷ latent time per plan ≥ 10
-export function speedClaim(sp) {
+// One receipt, or (round 2) a receipt with `readings`, one per browser named before the timing: then EVERY reading must clear the bar.
+function oneSpeed(sp) {
   const l = get(sp, 'latentMs'), p = get(sp, 'pixelMs');
   if (!num(l) || !num(p) || l <= 0 || p <= 0) return { pass: null, ratio: null, result: 'no in-browser measurement on file yet' };
   const ratio = p / l;
   return { pass: ratio >= BARS.speedRatio, ratio, result: `${ratio.toFixed(1)}× faster: ${l.toFixed(1)} ms vs ${p.toFixed(1)} ms per plan (${get(sp, 'backend') || 'unknown backend'}, median of ${get(sp, 'plans') || '?'} plans each)` };
+}
+export function speedClaim(sp) {
+  const rs = arr(get(sp, 'readings'));
+  if (!rs.length) return oneSpeed(sp);
+  const v = rs.map(oneSpeed);
+  if (v.some((x) => x.pass === null)) return { pass: null, ratio: null, result: 'a named browser has no measurement on file yet' };
+  return { pass: v.every((x) => x.pass), ratio: Math.min(...v.map((x) => x.ratio)), result: v.map((x, i) => `${get(rs[i], 'browser') || `browser ${i + 1}`}: ${x.result}`).join(' · ') };
 }
 // W4 — one rotation still joins the image and text world models after training on transitions, every seed: text→image
 // exact-state retrieval at least 5× chance, and a lower residual than the same encoders untrained
@@ -76,7 +84,8 @@ export function receipts(run) {
     { was: pc(m((s) => s.w2.pixel.success / s.w2.pixel.n)), now: pc(m((s) => s.w2.latent.success / s.w2.latent.n)), label: 'Goals reached: pixel MPC → latent MPC, same episodes and budget', src: 'data/run.json' },
   ];
   const sp = speedClaim(get(run, 'speed'));
-  if (sp.ratio !== null) out.push({ was: `${get(run.speed, 'pixelMs').toFixed(0)} ms`, now: `${get(run.speed, 'latentMs').toFixed(1)} ms`, label: `Time per plan in the browser: pixel → latent (${sp.ratio.toFixed(1)}×)`, src: 'data/speed.json' });
+  const slow = arr(get(run.speed, 'readings')).reduce((w, r) => (w === null || get(r, 'pixelMs') / get(r, 'latentMs') < get(w, 'pixelMs') / get(w, 'latentMs') ? r : w), null) || run.speed;
+  if (sp.ratio !== null) out.push({ was: `${get(slow, 'pixelMs').toFixed(0)} ms`, now: `${get(slow, 'latentMs').toFixed(1)} ms`, label: `Time per plan in the browser: pixel → latent (${sp.ratio.toFixed(1)}×${slow !== run.speed ? `, the slower of ${arr(get(run.speed, 'readings')).length} browsers` : ''})`, src: 'data/speed.json' });
   out.push({ was: pc(m((s) => s.w4.chance)), now: pc(m((s) => s.w4.trained.r1)), label: 'Text → image, the exact state, through ONE rotation: chance → found', src: 'data/run.json' });
   return out;
 }

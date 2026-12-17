@@ -5,6 +5,9 @@ import * as P from '../src/predictor.mjs';
 import * as W from '../src/world.mjs';
 import { cpuBackend as be, makeMLP } from '../src/nn.mjs';
 import { mulberry32 } from '../src/kernel.mjs';
+import { createRequire } from 'node:module';
+const require_ = () => createRequire(import.meta.url)('node:crypto');
+const GOLD_DICE = 'f12be909a95d96d7';
 
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol * Math.max(1, Math.abs(a), Math.abs(b)), `${msg || ''} ${a} vs ${b}`);
 
@@ -22,17 +25,39 @@ test('sample: one categorical draw per step, following the probabilities', () =>
   assert.deepEqual(Array.from(L.sample(Float64Array.from([0, 0, 0, 0, 0, 0]), 3, 1, 6, mulberry32(3))), [5, 5, 5], 'all-zero mass falls to the last action');
 });
 
+test('the dice: a counter hash, the same draw wherever it is computed; uniform, independent across keys, rounds and steps', () => {
+  const { createHash } = require_();
+  const u = Array.from({ length: 8 }, (_, i) => L.hashU(7, i % 2, i, i % 3));
+  assert.ok(u.every((v) => v >= 0 && v < 1 && Number.isInteger(v * 16777216)), '24-bit uniforms in [0, 1)');
+  assert.equal(createHash('sha256').update(JSON.stringify([u, L.hashU(0, 0, 0, 0), L.hashU(4294967295, 2, 255, 7)])).digest('hex').slice(0, 16), GOLD_DICE, 'golden dice (the GPU kernel hashes the same way)');
+  assert.notEqual(L.hashU(1, 0, 0, 0), L.hashU(2, 0, 0, 0)); assert.notEqual(L.hashU(1, 0, 0, 0), L.hashU(1, 1, 0, 0)); assert.notEqual(L.hashU(1, 0, 0, 0), L.hashU(1, 0, 1, 0)); assert.notEqual(L.hashU(1, 0, 0, 0), L.hashU(1, 0, 0, 1));
+  const c = [0, 0, 0, 0, 0, 0]; for (const a of L.sampleKeyed(new Float32Array(6).fill(1 / 6), 30000, 1, 6, 99, 0)) c[a]++;
+  assert.ok(c.every((v) => v > 4700 && v < 5300), c.join());
+  const k = [0, 0, 0, 0, 0, 0]; for (let key = 0; key < 6000; key++) k[L.sampleKeyed(new Float32Array(6).fill(1 / 6), 1, 1, 6, key, 0)[0]]++;
+  assert.ok(k.every((v) => v > 880 && v < 1120), 'across keys: ' + k.join());
+  const p = Float32Array.from([0, 0, 0.25, 0.75, 0, 0, 1, 0, 0, 0, 0, 0]), s = L.sampleKeyed(p, 4000, 2, 6, 3, 1);
+  const threes = Array.from({ length: 4000 }, (_, n) => s[n * 2]).filter((a) => a === 3).length;
+  assert.ok(threes > 2850 && threes < 3150, 'follows the probabilities: ' + threes); assert.ok(Array.from({ length: 4000 }, (_, n) => s[n * 2 + 1]).every((a) => a === 0));
+  assert.ok(Array.from({ length: 4000 }, (_, n) => s[n * 2]).every((a) => a === 2 || a === 3));
+  assert.deepEqual(Array.from(L.sampleKeyed(new Float32Array(6), 3, 1, 6, 1, 0)), [5, 5, 5], 'all-zero mass falls to the last action');
+  assert.deepEqual(Array.from(L.sampleKeyed(p, 50, 2, 6, 3, 1)), Array.from(s.slice(0, 100)), 'sequence n is the same draw however many are drawn');
+  assert.equal(L.planKey({ key: -1 }), 4294967295); assert.equal(L.planKey({ key: 5 }), 5);
+  assert.equal(L.planKey({ seed: 3 }), L.planKey({ rng: mulberry32(3) })); assert.notEqual(L.planKey({ seed: 3 }), L.planKey({ seed: 4 }));
+  assert.equal(L.planKey({}), L.planKey({ seed: 1 }));
+});
+
 test('refit: elite frequencies smoothed into the old distribution; the best index is the lowest cost', () => {
   const seqs = Int32Array.from([0, 1, 2, 3, 0, 1, 4, 5]), costs = Float32Array.from([3, 1, 2, 9]);
   const r = L.refit(new Float64Array(12).fill(1 / 6), seqs, costs, 4, 2, 6, 2, 0.5);
-  assert.equal(r.best, 1);
-  near(r.probs[2], 0.5 * 0.5 + 0.5 / 6, 1e-12); near(r.probs[0], 0.25 + 0.5 / 6, 1e-12); near(r.probs[1], 0.5 / 6, 1e-12); near(r.probs[4], 0.5 / 6, 1e-12);
-  near(r.probs[6 + 3], 0.25 + 0.5 / 6, 1e-12); near(r.probs[6 + 1], 0.25 + 0.5 / 6, 1e-12);
-  near(r.probs.slice(0, 6).reduce((a, b) => a + b, 0), 1, 1e-12);
+  assert.equal(r.best, 1); assert.ok(r.probs instanceof Float32Array, 'worked in f32, as the GPU works it');
+  near(r.probs[2], 0.5 * 0.5 + 0.5 / 6, 1e-6); near(r.probs[0], 0.25 + 0.5 / 6, 1e-6); near(r.probs[1], 0.5 / 6, 1e-6); near(r.probs[4], 0.5 / 6, 1e-6);
+  near(r.probs[6 + 3], 0.25 + 0.5 / 6, 1e-6); near(r.probs[6 + 1], 0.25 + 0.5 / 6, 1e-6);
+  near(r.probs.slice(0, 6).reduce((a, b) => a + b, 0), 1, 1e-6);
+  const f = Math.fround; assert.equal(r.probs[0], f(f(1 * f(0.5 / 2)) + f(f(0.5) * f(1 / 6))), 'bit for bit: cnt·(α/E) + (1−α)·p, each rounded to f32');
   const tie = L.refit(new Float64Array(12).fill(1 / 6), seqs, Float32Array.from([1, 1, 5, 5]), 4, 2, 6, 1, 1);
-  assert.equal(tie.best, 0, 'a tie goes to the lower index'); near(tie.probs[0], 1, 1e-12);
-  const all = L.refit(new Float64Array(12).fill(1 / 6), seqs, costs, 4, 2, 6, 99, 1); near(all.probs[0], 0.5, 1e-12);
-  const none = L.refit(new Float64Array(12).fill(1 / 6), seqs, costs, 4, 2, 6, 0, 1); assert.equal(none.best, 1); near(none.probs[2], 1, 1e-12);
+  assert.equal(tie.best, 0, 'a tie goes to the lower index'); near(tie.probs[0], 1, 1e-6);
+  const all = L.refit(new Float64Array(12).fill(1 / 6), seqs, costs, 4, 2, 6, 99, 1); near(all.probs[0], 0.5, 1e-6);
+  const none = L.refit(new Float64Array(12).fill(1 / 6), seqs, costs, 4, 2, 6, 0, 1); assert.equal(none.best, 1); near(none.probs[2], 1, 1e-6);
 });
 
 test('cem: finds a hidden target sequence from cost alone, and keeps the best it ever saw', async () => {
@@ -81,6 +106,8 @@ test('plan: CEM over a model\'s own space with its own rollouts, or rollouts sup
   assert.deepEqual(counts, [2, 1], 'two of action 0 and one of action 1 reach (2, 1)'); near(r.cost, 0.06, 1e-6);
   let used = 0; const ext = await L.plan(be, { pred: mlp }, Float32Array.from([0, 0]), Float32Array.from([2, 1]), { N: 10, H: 2, iters: 2, seed: 2, rollout: async (s, N) => { used++; return new Float32Array(N); } });
   assert.equal(used, 2); assert.equal(ext.cost, 0);
+  let keyed = null; const whole = await L.plan(be, { pred: mlp }, Float32Array.from([0, 0]), Float32Array.from([2, 1]), { key: 77, whole: async (a, b, key) => { keyed = [a[0], b[0], key]; return { seq: Int32Array.from([1]), cost: 0.5 }; } });
+  assert.deepEqual(keyed, [0, 2, 77], 'a whole-CEM planner gets the start, the goal and the dice key'); assert.equal(whole.cost, 0.5);
 });
 
 test('views and episodes: a small trained world model plans its way to a goal; the pixel model sees frames', async () => {
@@ -97,8 +124,9 @@ test('views and episodes: a small trained world model plans its way to a goal; t
   for (let i = 1; i < r.path.length; i++) assert.ok(Math.abs(r.path[i][0] - r.path[i - 1][0]) + Math.abs(r.path[i][1] - r.path[i - 1][1]) <= 1);
   const r2 = await L.runEpisode(be, model, m, ep2, { seed: 1, budget: 3, N: 8, H: 2, iters: 1 }); assert.deepEqual(r2.ms, []); assert.deepEqual(r2.path, r.path, 'deterministic per seed');
   const close = { start: Int16Array.from([2, 3, 4, -1]), gx: 3, gy: 3, dist: 1 };
-  const won = await L.runEpisode(be, { ...model, pred: { layers: model.pred.layers } }, m, close, { seed: 4, budget: 40, N: 8, H: 1, iters: 1 });
-  assert.equal(won.success, true, 'given steps enough, even an untrained planner stumbles onto a goal one cell away'); assert.ok(won.steps >= 1);
+  const blind = { ...model, pred: { layers: model.pred.layers.map((Lr) => ({ ...Lr, W: new Float32Array(Lr.W.length), b: new Float32Array(Lr.b.length) })) } };
+  const won = await L.runEpisode(be, blind, m, close, { seed: 4, budget: 40, N: 8, H: 1, iters: 1 });
+  assert.equal(won.success, true, 'a planner whose model sees no difference walks at random (fresh dice every plan) and stumbles onto a goal one cell away'); assert.ok(won.steps >= 1);
   const last = await L.runEpisode(be, model, m, close, { seed: 4, budget: 1, N: 64, H: 1, iters: 1, rollout: async (seqs, N) => Float32Array.from({ length: N }, (_, n) => (seqs[n] === 3 ? 0 : 1)) });
   assert.deepEqual(last, { success: true, steps: 1, path: [[2, 3], [3, 3]], ms: [] }, 'a success on the last step of the budget counts');
 });
@@ -128,11 +156,11 @@ test('a tie keeps the plan found first; golden CEM and episode streams', async (
   const h = (xs) => createHash('sha256').update(JSON.stringify(xs)).digest('hex').slice(0, 16);
   const target = [1, 4, 2, 0], rollout = async (seqs, N) => Float32Array.from({ length: N }, (_, n) => target.reduce((a, t, i) => a + Math.abs(seqs[n * 4 + i] - t), 0));
   const g = await L.cem(rollout, { N: 30, H: 4, iters: 3, elites: 5, seed: 8 }), gd = await L.cem(rollout, { N: 30, H: 4, iters: 2, elites: 5 });
-  assert.equal(h([Array.from(g.seq), g.history, Array.from(gd.seq), gd.history]), '90da38882c715932', 'golden cem');
+  assert.equal(h([Array.from(g.seq), g.history, Array.from(gd.seq), gd.history]), 'c80a8cbd0ff36c73', 'golden cem');
   const m = W.parseMap('#####\n#A..#\n#...#\n#...#\n#####'), model = P.newWorldModel(m, 'image', 3, { hidden: 12, feat: 6, projHidden: 6, k: 4, predHidden: 8, patchDim: 2, group: 2 });
   const ep = { start: m.start, gx: 3, gy: 3, dist: 4 };
   const r1 = await L.runEpisode(be, model, m, ep, { seed: 6, budget: 4, N: 8, H: 2, iters: 1 }), r0 = await L.runEpisode(be, model, m, ep, { budget: 4, N: 8, H: 2, iters: 1 });
-  assert.equal(h([r1.path, r0.path]), 'b108a2ead70f4089', 'golden episodes');
+  assert.equal(h([r1.path, r0.path]), 'de6fd6344b1b931f', 'golden episodes');
 });
 
 test('the probe\'s ridge leaves the intercept alone', () => {

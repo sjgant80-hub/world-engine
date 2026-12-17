@@ -1,8 +1,10 @@
 // sealed-run.mjs — the sealed run. Everything it reads is frozen by SEAL.json (the kernels, the claims, this script and
 // data/sealed-config.json); a run counts only if it records the seal it ran under and that seal still holds.
-//   node scripts/sealed-run.mjs job <seed> <image|text|pixel>   one model of one seed → out/sealed/<seed>-<kind>.json
+// Round 2 runs two sealed configs: WE_CONFIG=data/sealed-config.json (the fresh primary) and data/sealed-config-frozen.json (the
+// frozen comparable: round 1's map, seeds and salts). Each config names its own output folder and run file.
+//   node scripts/sealed-run.mjs job <seed> <image|text|pixel>   one model of one seed → out/sealed/<name>/<seed>-<kind>.json
 //   node scripts/sealed-run.mjs all                             every job, in parallel processes (one per job)
-//   node scripts/sealed-run.mjs score                           out/sealed/*.json → data/run.json
+//   node scripts/sealed-run.mjs score                           out/sealed/<name>/*.json → the config's run file
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -10,9 +12,9 @@ import { fastBackend as be } from './cpu-fast.mjs';
 import * as W from '../src/world.mjs';
 import * as P from '../src/predictor.mjs';
 import * as L from '../src/planner.mjs';
-import { rotationReport } from '../src/align.mjs';
+import { rotationReport, probeR2 } from '../src/align.mjs';
 
-const C = JSON.parse(readFileSync('data/sealed-config.json', 'utf8'));
+const CFG = process.env.WE_CONFIG || 'data/sealed-config.json', C = JSON.parse(readFileSync(CFG, 'utf8')), DIR = `out/sealed/${C.name || 'run'}`, RUN = C.runFile || 'data/run.json';
 const sha = (p) => createHash('sha256').update(readFileSync(p)).digest('hex');
 const seal = () => (existsSync('SEAL.json') ? sha('SEAL.json') : null);
 const m = W.loadWorld(C.world);
@@ -58,14 +60,22 @@ async function job(seed, kind) {
     if (kind === 'image') { rec.w2 = await episodes(model, mat.episodes, seed); rec.bundle = P.toBundle(m, model, { ...L.PLAN, ...C.plan }, null); }
   }
   rec.minutes = (Date.now() - t0) / 60000;
-  mkdirSync('out/sealed', { recursive: true });
-  writeFileSync(`out/sealed/${seed}-${kind}.json`, JSON.stringify(rec));
+  mkdirSync(DIR, { recursive: true });
+  writeFileSync(`${DIR}/${seed}-${kind}.json`, JSON.stringify(rec));
   console.log(`${seed}-${kind} done in ${rec.minutes.toFixed(1)} min`);
+}
+// the agent's cell and the box layout as occupancy maps over the free floor (boxes of one mass are interchangeable in both views)
+function carries(states, img, txt) {
+  const free = []; for (let y = 0; y < m.H; y++) for (let x = 0; x < m.W; x++) if (!m.walls[y * m.W + x]) free.push([x, y]);
+  const agent = states.map((s) => free.map(([x, y]) => (s[0] === x && s[1] === y ? 1 : 0)));
+  const boxes = states.map((s) => free.flatMap(([x, y]) => [false, true].map((heavy) => (m.mass.some((w, i) => s[3] !== i && s[4 + 2 * i] === x && s[5 + 2 * i] === y && (w >= 2) === heavy) ? 1 : 0))));
+  const r = (f, T) => probeR2(fromB64(f.h), T, C.nVal, f.feat);
+  return { image: { agent: r(img, agent), boxes: r(img, boxes) }, text: { agent: r(txt, agent), boxes: r(txt, boxes) } };
 }
 function score() {
   const s0 = seal(), seeds = [];
   for (const seed of C.seeds) {
-    const j = Object.fromEntries(['image', 'text', 'pixel'].map((k) => [k, JSON.parse(readFileSync(`out/sealed/${seed}-${k}.json`, 'utf8'))]));
+    const j = Object.fromEntries(['image', 'text', 'pixel'].map((k) => [k, JSON.parse(readFileSync(`${DIR}/${seed}-${k}.json`, 'utf8'))]));
     for (const k of Object.keys(j)) if (j[k].seal !== s0) throw new Error(`${seed}-${k} ran under another seal`);
     const n = C.nVal + C.nTest, fa = j.image.w4.trained.feat, fb = j.text.w4.trained.feat, cut = (b64, d, a, z) => fromB64(b64).slice(a * d, z * d);
     const rot = (A, B) => { const r = rotationReport(cut(A.h, fa, 0, C.nVal), cut(B.h, fb, 0, C.nVal), cut(A.h, fa, C.nVal, n), cut(B.h, fb, C.nVal, n), fa, fb, C.rotationK); return { residual: r.residual, r1: r.r1, r5: r.r5, mutual: r.mutual, k: r.k }; };
@@ -76,12 +86,14 @@ function score() {
     seeds.push({ seed, w1: j.image.w1, w1text: j.text.w1, pixelError: j.pixel.pixelError,
       w2: { latent: { success: j.image.w2.success, n: j.image.w2.n }, pixel: { success: j.pixel.w2.success, n: j.pixel.w2.n }, randomWalk: { success: walk, n: mat.episodes.length }, episodes: j.image.w2.episodes.map((e, i) => ({ dist: e.dist, latent: e.success, latentSteps: e.steps, pixel: j.pixel.w2.episodes[i].success })) },
       cpuMsPerPlan: { latent: j.image.w2.episodes.reduce((a, e) => a + (e.msPlan || 0), 0) / j.image.w2.n, pixel: j.pixel.w2.episodes.reduce((a, e) => a + (e.msPlan || 0), 0) / j.pixel.w2.n },
-      w4: { trained: rot(j.image.w4.trained, j.text.w4.trained), untrained: rot(j.image.w4.untrained, j.text.w4.untrained), chance: 1 / C.nTest },
+      w4: { trained: rot(j.image.w4.trained, j.text.w4.trained), untrained: rot(j.image.w4.untrained, j.text.w4.untrained), chance: 1 / C.nTest,
+        // reported, no bar: what each encoder carries, read out linearly (fit on the 300 validation states, R² on the 300 test states)
+        carries: carries(mat.states, j.image.w4.trained, j.text.w4.trained) },
       minutes: { image: j.image.minutes, text: j.text.minutes, pixel: j.pixel.minutes } });
   }
-  const run = { v: 'world-engine-run/1', seal: s0, sealFiles: JSON.parse(readFileSync('SEAL.json', 'utf8')).files, config: C, backend: 'node cpu (scripts/cpu-fast.mjs)', at: new Date().toISOString(), seeds };
-  writeFileSync('data/run.json', JSON.stringify(run, null, 1) + '\n');
-  console.log('data/run.json written');
+  const run = { v: 'world-engine-run/2', seal: s0, sealFiles: JSON.parse(readFileSync('SEAL.json', 'utf8')).files, configFile: CFG, config: C, backend: 'node cpu (scripts/cpu-fast.mjs)', at: new Date().toISOString(), seeds };
+  writeFileSync(RUN, JSON.stringify(run, null, 1) + '\n');
+  console.log(`${RUN} written`);
 }
 
 const [cmd, a, b] = process.argv.slice(2);

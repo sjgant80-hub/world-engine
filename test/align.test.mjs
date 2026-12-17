@@ -105,3 +105,14 @@ test('rotationReport: nothing to measure gives the empty report, never a throw',
   assert.equal(z.k, 0); assert.equal(z.residual, 1); assert.equal(z.r1, 0);
   assert.equal(A.rotationReport({ length: 'x' }, new Float32Array(4), new Float32Array(4), new Float32Array(4), 2, 2, 2).k, 0);
 });
+
+test('round 2 · probeR2: a linear read-out recovers a linear property (R² ≈ 1), not noise (R² ≤ 0); refuses what it cannot fit', () => {
+  const n = 200, d = 3, R = mulberry32(4), X = Float32Array.from({ length: n * d }, () => R() - 0.5);
+  const T = Array.from({ length: n }, (_, i) => [2 * X[i * d] - X[i * d + 2] + 1, R()]);
+  near(A.probeR2(X, T.map((t) => [t[0]]), 100, d, 1e-6), 1, 1e-6);
+  assert.ok(A.probeR2(X, T.map((t) => [t[1]]), 100, d) < 0.05, 'noise is not carried');
+  const both = A.probeR2(X, T, 100, d); assert.ok(both > 0.6 && both < 0.95, 'pooled over targets: ' + both);
+  assert.equal(A.probeR2(X, T, 100, 2), null, 'wrong width'); assert.equal(A.probeR2(X, T, 200, d), null, 'nothing left to score'); assert.equal(A.probeR2(X, T, 1, d), null);
+  assert.equal(A.probeR2(X, T.map(() => [1]), 100, d), null, 'a constant target has no variance to explain'); assert.equal(A.probeR2(null, T, 100, d), null); assert.equal(A.probeR2(X, [], 100, d), null);
+  assert.equal(A.probeR2(new Float32Array(n * d), T, 100, d, 0), null, 'singular without a ridge');
+});

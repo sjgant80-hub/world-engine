@@ -139,6 +139,16 @@ function reseat(m, s, rng) {
   n[0] = c % m.W; n[1] = Math.floor(c / m.W); n[2] = Math.floor(rng() * 5);
   return n;
 }
+// rehouse(m, s, rng) → s with the agent kept exactly where and how it is (cell, heading, what it holds) and every box on the floor
+// put somewhere else at random: the same moment for the agent, another room around it. The dual of reseat (round 2, W4).
+function rehouse(m, s, rng) {
+  const n = Int16Array.from(s), open = [];
+  for (let i = 0; i < m.W * m.H; i++) { const x = i % m.W, y = (i - x) / m.W; if (!m.walls[i] && !(x === s[0] && y === s[1])) open.push(i); }
+  for (let i = open.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [open[i], open[j]] = [open[j], open[i]]; }
+  let k = 0;
+  for (let b = 0; b < m.mass.length; b++) { if (b === s[3] || k >= open.length) continue; n[4 + 2 * b] = open[k] % m.W; n[5 + 2 * b] = Math.floor(open[k] / m.W); k++; }
+  return n;
+}
 // The exploring policy that makes the training data: keep going the same way half the time (that is what builds momentum),
 // otherwise a fresh move; grab and drop now and then.
 function randomAction(rng, prev) {
@@ -147,10 +157,10 @@ function randomAction(rng, prev) {
   if (r < keep + 0.1) return 4 + Math.floor(rng() * 2);
   return Math.floor(rng() * 4);
 }
-// chain(m, rng, len, from?) → { states: [s0..s_len], actions: [a0..a_len-1] }: one stretch of experience from a random state,
-// or, given `from`, from another moment in the same room as `from`.
-function chain(m, rng, len, from) {
-  const states = [from ? reseat(m, from, rng) : randomState(m, rng)], actions = [];
+// chain(m, rng, len, from?, how?) → { states: [s0..s_len], actions: [a0..a_len-1] }: one stretch of experience from a random state,
+// or, given `from`, from another moment in the same room as `from` — or, with how === 'agent', the same agent in another room.
+function chain(m, rng, len, from, how) {
+  const states = [from ? (how === 'agent' ? rehouse(m, from, rng) : reseat(m, from, rng)) : randomState(m, rng)], actions = [];
   let prev = -1;
   for (let t = 0; t < len; t++) { const a = randomAction(rng, prev); actions.push(a); states.push(step(m, states[t], a)); prev = a; }
   return { states, actions };
@@ -294,6 +304,7 @@ const stepSafe = safe(step);
 const randomStateSafe = safe(randomState);
 const randomActionSafe = safe(randomAction);
 const reseatSafe = safe(reseat);
+const rehouseSafe = safe(rehouse);
 const chainSafe = safe(chain);
 const makeLookSafe = safe(makeLook);
 const renderImageSafe = safe(renderImage);
@@ -303,4 +314,4 @@ const goalStateSafe = safe(goalState);
 const walkDistanceSafe = safe(walkDistance);
 const episodeSafe = safe(episode);
 const gaussSafe = safe(gauss);
-export { stepSafe as step, randomStateSafe as randomState, randomActionSafe as randomAction, reseatSafe as reseat, chainSafe as chain, makeLookSafe as makeLook, renderImageSafe as renderImage, captionWordsSafe as captionWords, captionTokensSafe as captionTokens, goalStateSafe as goalState, walkDistanceSafe as walkDistance, episodeSafe as episode, gaussSafe as gauss };
+export { stepSafe as step, randomStateSafe as randomState, randomActionSafe as randomAction, reseatSafe as reseat, rehouseSafe as rehouse, chainSafe as chain, makeLookSafe as makeLook, renderImageSafe as renderImage, captionWordsSafe as captionWords, captionTokensSafe as captionTokens, goalStateSafe as goalState, walkDistanceSafe as walkDistance, episodeSafe as episode, gaussSafe as gauss };

@@ -1,0 +1,12 @@
+{
+ "v": "world-engine-sealed-config/1",
+ "world": "rooms",
+ "note": "the map the build was never tuned on (development used the warehouse map only); model seeds never used while building",
+ "seeds": [5101, 5202, 5303],
+ "model": { "hidden": 256, "feat": 64, "projHidden": 64, "k": 32, "embDim": 12, "predHidden": 128, "pixHidden": 256, "standardize": true, "patch": true, "patchDim": 8, "group": 16 },
+ "train": { "steps": 3000, "batch": 32, "lr": 0.001, "lambda": 0.02, "slices": 32, "slow": 0.3 },
+ "plan": { "N": 256, "H": 8, "iters": 3, "elites": 24, "alpha": 0.75, "early": 0.02 },
+ "budget": 24, "episodes": 40, "minDist": 3, "maxDist": 9,
+ "heldOut": 300, "nVal": 300, "nTest": 300, "rotationK": 16,
+ "episodeSalt": 11, "stateSalt": 13, "heldOutSalt": 17, "viewSalt": 19
+}

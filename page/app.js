@@ -103,29 +103,33 @@ async function engine() {
   return S.be;
 }
 const within = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('the graphics chip did not answer')), ms))]);
-// a GPU rollout that stops answering drops this tab's planners to the CPU kernel for good, and says so
+// a GPU planner that stops answering drops this tab's planners to the CPU kernel for good, and says so
 function guarded(r) {
   if (!r) return null;
-  return { ...r, async rollout(...a) { try { return await within(r.rollout(...a), 5000); } catch (e) { S.roll = null; S.rollPix = null; $('hudBackend').textContent = 'CPU (the graphics chip stopped answering)'; return PLANNER.rolloutCosts(NN.cpuBackend, a[0].length === S.model.k ? S.model.pred : S.pixel.pred, a[0], a[1], a[2], a[3], a[4], a[0].length, PLAN.early, false); } } };
+  return { ...r, async plan(start, goal, key) {
+    try { return await within(r.plan(start, goal, key), 5000); } catch (e) {
+      S.roll = null; S.rollPix = null; $('hudBackend').textContent = 'CPU (the graphics chip stopped answering)';
+      const pred = start.length === S.model.k ? S.model.pred : S.pixel.pred;
+      return PLANNER.cem((seqs, N, H) => PLANNER.rolloutCosts(NN.cpuBackend, pred, start, goal, seqs, N, H, start.length, PLAN.early, false), { ...PLAN, key });
+    } } };
 }
-// the planner's rollouts on the GPU (one dispatch for all futures), checked against the gated CPU kernel before use
-async function gpuRollout(mlp, d) {
-  if (!S.gpu || typeof makeRolloutGpu !== 'function') return null;
+// the WHOLE planner on the GPU (every CEM round in one submission, one readback per plan), checked round by round against the
+// gated CPU kernel (same dice, same scores, same refit, same kept plan) before the page trusts it
+async function gpuPlanner(mlp) {
+  if (!S.gpu || typeof makeCemGpu !== 'function') return null;
   try {
-    const r = await within(makeRolloutGpu(S.gpu.device, mlp, PLAN.early), 4000), rng = KERNEL.mulberry32(5), N = 16, H = 4;
-    const start = Float32Array.from({ length: d }, () => rng() - 0.5), goal = Float32Array.from({ length: d }, () => rng() - 0.5), seqs = PLANNER.sample(new Float64Array(H * 6).fill(1 / 6), N, H, 6, rng);
-    const a = await within(r.rollout(start, goal, seqs, N, H), 4000), b = await PLANNER.rolloutCosts(NN.cpuBackend, mlp, start, goal, seqs, N, H, d, PLAN.early, false);
-    for (let i = 0; i < N; i++) if (!(Math.abs(a[i] - b[i]) <= 1e-3 * Math.max(1, Math.abs(b[i])))) return null;
-    return guarded(r);
-  } catch { return null; }
+    const r = await within(makeCemGpu(S.gpu.device, mlp, PLAN, 6), 4000), c = await within(checkCemGpu(r, mlp, PLAN, PLANNER, NN.cpuBackend, KERNEL.mulberry32(5)), 8000);
+    S.cemCheck = c.why;
+    return c.ok ? guarded(r) : null;
+  } catch (e) { S.cemCheck = e && e.message ? e.message : 'the GPU planner did not start'; return null; }
 }
 async function attach(model, pixel, probe, origin) {
   S.model = model; S.pixel = pixel; S.probe = probe; S.origin = origin;
   await engine();
-  S.roll = await gpuRollout(model.pred, model.k);
-  S.rollPix = pixel ? await gpuRollout(pixel.pred, pixel.D) : null;
+  S.roll = await gpuPlanner(model.pred);
+  S.rollPix = pixel ? await gpuPlanner(pixel.pred) : null;
   $('hudModel').textContent = origin;
-  $('hudBackend').textContent = S.gpu ? (S.roll ? 'WebGPU · rollout kernel' : 'WebGPU') : 'CPU';
+  $('hudBackend').textContent = S.gpu ? (S.roll ? 'WebGPU · whole planner on the GPU' : 'WebGPU') : 'CPU';
 }
 async function fitDrawingProbe(model, m) {
   const be = await engine(), rng = KERNEL.mulberry32(91), n = 400, dim = model.modality === 'text' ? WORLD.MAX_LEN : WORLD.imgDim(m);
@@ -195,8 +199,8 @@ async function train() {
 // ---- planning --------------------------------------------------------------------------------------------------------------
 async function planOnce(model, roll, s, goalS, rng, look, draw) {
   const be = await engine(), v = await PLANNER.views(be, model, S.m, s, goalS, rng, look), t0 = now();
-  const rollout = roll ? (seqs, N, H) => roll.rollout(v.start, v.goal, seqs, N, H) : undefined;
-  const r = await PLANNER.plan(be, model, v.start, v.goal, { rng, rollout });
+  const whole = roll ? (a, b, key) => roll.plan(a, b, key) : undefined;
+  const r = await PLANNER.plan(be, model, v.start, v.goal, { rng, whole });
   const ms = now() - t0;
   S.futuresN += PLAN.N * PLAN.iters;
   if (draw && S.probe && model.modality !== 'pixel') {
@@ -263,6 +267,13 @@ function drive(a) {
 }
 function reset() { if (S.busy) { S.stop = true; return; } S.s = Int16Array.from(S.m.start); S.trail = []; S.trail2 = []; S.futures = []; draw(); $('planOut').textContent = 'The world is back where it started.'; }
 
+// the floor every GPU answer pays in this browser: submit nothing, read 16 bytes back
+async function roundTrips(n) {
+  const dev = S.gpu.device, b = dev.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ }), out = [];
+  for (let i = 0; i < n; i++) { const t0 = now(); dev.queue.submit([]); await b.mapAsync(GPUMapMode.READ); b.unmap(); out.push(now() - t0); }
+  b.destroy();
+  return out;
+}
 // ---- W3 on this machine: time both planners, same budget, same backend -------------------------------------------------------
 async function timeBoth() {
   if (S.busy) { busyNote('speedOut'); return; }
@@ -279,10 +290,10 @@ async function timeBoth() {
       if (i > 0) { lat.push(a.ms); pix.push(b.ms); }     // the first plan of each warms the pipelines and is not counted
       $('speedOut').textContent = `Timing… ${i}/${reps}`; await sleep(0);
     }
-    const backend = S.roll && S.rollPix ? 'webgpu-rollout' : S.gpu ? 'webgpu-gemm' : 'cpu';
-    S.speed = { v: 'world-engine-speed/1', backend, latentMs: median(lat), pixelMs: median(pix), plans: lat.length, plan: { N: PLAN.N, H: PLAN.H, iters: PLAN.iters }, latentAll: lat, pixelAll: pix, world: S.worldKey, ua: typeof navigator !== 'undefined' ? navigator.userAgent : '', at: new Date().toISOString() };
+    const backend = S.roll && S.rollPix ? 'webgpu-cem' : S.gpu ? 'webgpu-gemm' : 'cpu', floor = S.gpu ? await roundTrips(9) : [];
+    S.speed = { v: 'world-engine-speed/2', backend, latentMs: median(lat), pixelMs: median(pix), plans: lat.length, plan: { N: PLAN.N, H: PLAN.H, iters: PLAN.iters }, readbacksPerPlan: backend === 'webgpu-cem' ? 1 : null, latentAll: lat, pixelAll: pix, floorMs: floor.length ? median(floor) : null, floorAll: floor, world: S.worldKey, ua: typeof navigator !== 'undefined' ? navigator.userAgent : '', at: new Date().toISOString() };
     const v = CLAIMS.speedClaim(S.speed);
-    $('speedOut').innerHTML = `On this machine (${backend}): <b class="${v.pass ? 'pass' : 'bad'}">${v.ratio.toFixed(1)}× faster</b> · latent ${S.speed.latentMs.toFixed(1)} ms vs pixel ${S.speed.pixelMs.toFixed(1)} ms per plan · W3 bar is 10×. Save the timing receipt to keep it.`;
+    $('speedOut').innerHTML = `On this machine (${backend === 'webgpu-cem' ? 'the whole planner on the GPU, one readback per plan' : backend}): <b class="${v.pass ? 'pass' : 'bad'}">${v.ratio.toFixed(1)}× faster</b> · latent ${S.speed.latentMs.toFixed(1)} ms vs pixel ${S.speed.pixelMs.toFixed(1)} ms per plan${S.speed.floorMs !== null ? ` · this browser's empty GPU round-trip ${S.speed.floorMs.toFixed(1)} ms` : ''} · W3 bar is 10×. Save the timing receipt to keep it.`;
   } finally { S.busy = false; }
 }
 
@@ -362,4 +373,4 @@ const ready = (async () => {
   HOUSE.reveal(document); HOUSE.light(document);
   if (live) { if (!still) setTimeout(() => { loadSealed(); }, 50); if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); }
 })();
-window.__build = { ready, S, render, rejudge, engine, gpuRollout, attach, kit: { KERNEL, NN, WORLD, PREDICTOR, PLANNER, CLAIMS } };
+window.__build = { ready, S, render, rejudge, engine, gpuPlanner, attach, makeCemGpu: typeof makeCemGpu === "function" ? makeCemGpu : null, kit: { KERNEL, NN, WORLD, PREDICTOR, PLANNER, CLAIMS } };

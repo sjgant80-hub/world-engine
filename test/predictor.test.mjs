@@ -210,3 +210,60 @@ test('golden: training, scoring and the pixel baseline, to the last bit', async 
   assert.equal(h(P.mlpParams(pix.pred).map((p) => p.w)), '34a8c478a110ba1c', 'pixel');
   assert.equal(h([[e.trained, e.copy, e.random, e.shuffled, e.variance, e0.trained, e0.random, e0.shuffled, pe.trained, pe.copy, pe0.trained, pe0.copy]]), '2404d306475e3665', 'scores');
 });
+
+test('round 2 · the clause reader: captions split into clauses at "and", PAD-filled, empty clauses off', () => {
+  const vocab = W.vocabOf(m), id = (w) => vocab.indexOf(w), and = id('and');
+  const words = ['a', 'crate', 'at', 'row', 'two', 'column', '3', 'and', 'the', 'robot', 'is', 'at', 'row', '2', 'column', 'two', 'moving', 'east'];
+  const ids = new Int32Array(2 * 20).fill(W.PAD); words.forEach((w, i) => { ids[i] = id(w); }); ids[words.length] = W.EOS; ids[20] = id('a'); ids[21] = and; ids[22] = and; ids[23] = id('crate');
+  const { T, on } = P.clausify(ids, and, 2, 20, 3, 8);
+  assert.deepEqual(Array.from(on), [1, 1, 0, 1, 1, 0], 'two clauses each; a repeated "and" opens no empty clause');
+  assert.deepEqual(Array.from(T.slice(0, 8)).map((t) => vocab[t]), ['a', 'crate', 'at', 'row', 'two', 'column', '3', '[PAD]']);
+  assert.deepEqual(Array.from(T.slice(8, 16)).map((t) => vocab[t]), ['the', 'robot', 'is', 'at', 'row', '2', 'column', 'two'], 'cut at the clause length');
+  assert.ok(Array.from(T.slice(16, 24)).every((t) => t === W.PAD));
+  assert.deepEqual(Array.from(T.slice(24, 26)).map((t) => vocab[t]), ['a', '[PAD]']); assert.deepEqual(Array.from(T.slice(32, 34)).map((t) => vocab[t]), ['crate', '[PAD]']);
+  const many = Int32Array.from({ length: 12 }, (_, i) => (i % 2 ? and : id('a'))), c = P.clausify(many, and, 1, 12, 3, 4);
+  assert.deepEqual(Array.from(c.on), [1, 1, 1], 'no more than C clauses'); assert.equal(c.T.length, 12);
+  assert.deepEqual(Array.from(P.clausify(Int32Array.from([id('a'), id('crate')]), -1, 1, 2, 2, 4).on), [1, 0], 'no "and" in the vocabulary: one clause');
+});
+
+test('round 2 · the clause encoder: clause order cannot matter; forward and backward agree with finite differences; it round-trips a bundle', async () => {
+  const CL = { ...TINY, clauses: true, clauseLen: 8, clauseHidden: 6, clauseDim: 5 }, tx = P.newWorldModel(m, 'text', 4, CL);
+  assert.equal(tx.enc.spec.kind, 'clauses'); assert.equal(tx.enc.spec.clauses, 1 + W.MAX_BOXES); assert.equal(tx.enc.spec.and, tx.vocab.indexOf('and')); assert.equal(tx.modality, 'text');
+  assert.equal(P.newWorldModel(m, 'text', 4, TINY).enc.spec.kind, 'text', 'round 1 text models are unchanged');
+  const vocab = tx.vocab, id = (w) => vocab.indexOf(w), enc = (ws) => { const r = new Int32Array(W.MAX_LEN).fill(W.PAD); ws.forEach((w, i) => { r[i] = id(w); }); return r; };
+  const A = ['the', 'robot', 'is', 'at', 'row', '2', 'column', 'two', 'and', 'a', 'crate', 'at', 'row', 'three', 'column', '3'], B = [...A.slice(9), 'and', ...A.slice(0, 8)];
+  const X = new Int32Array(2 * W.MAX_LEN); X.set(enc(A), 0); X.set(enc(B), W.MAX_LEN);
+  const f = await P.encFwd(be, tx.enc, X, 2);
+  assert.equal(f.h.length, 2 * 8); assert.equal(f.z.length, 2 * 4);
+  for (let j = 0; j < 4; j++) near(f.z[j], f.z[4 + j], 1e-6, 'the same clauses in the other order: the same code');
+  const R = W.seeded(5), Y = new Int32Array(3 * W.MAX_LEN); for (let i = 0; i < 3; i++) Y.set(W.captionTokens(m, W.randomState(m, R), R, vocab), i * W.MAX_LEN);
+  const w = Float32Array.from({ length: 12 }, (_, i) => 0.3 * (i - 5)), loss = async () => (await P.encFwd(be, tx.enc, Y, 3)).z.reduce((a, v, i) => a + v * w[i], 0);
+  const ps = P.encParams(tx.enc); for (const p of ps) p.g.fill(0);
+  assert.equal(ps.length, 13, 'clause MLP, backbone, projector, and the embedding table');
+  const fy = await P.encFwd(be, tx.enc, Y, 3); await P.encBwd(be, tx.enc, Y, fy, w, 3);
+  for (let pi = 0; pi < ps.length; pi++) {
+    const p = ps[pi];
+    for (const j of [0, Math.floor(p.w.length / 2), p.w.length - 1]) {
+      const keep = p.w[j]; p.w[j] = keep + 1e-3; const up = await loss(); p.w[j] = keep - 1e-3; const dn = await loss(); p.w[j] = keep;
+      near(p.g[j], (up - dn) / 2e-3, 3e-2, `param ${pi}[${j}]`);
+    }
+  }
+  const tb = P.fromBundle(JSON.parse(JSON.stringify(P.toBundle(m, tx, null))));
+  assert.equal(tb.model.enc.spec.kind, 'clauses'); assert.deepEqual(Array.from((await P.encode(be, tb.model, Y, 3)).z), Array.from(fy.z));
+});
+
+test('round 2 · batches grouped the other way: one AGENT in rooms that differ; fresh rooms; the shares add up', () => {
+  const big = W.parseMap('########\n#A..c..#\n#......#\n#..B...#\n#......#\n#..c...#\n#......#\n########');
+  const tx = P.newWorldModel(big, 'image', 1, { ...TINY, group: 4, cross: 0.5 }), r = P.transitionBatch(big, tx, 16, W.seeded(3));
+  const s0 = r.chains.map((c) => c.states[0]), layout = (s) => Array.from(s.slice(3)).join(), agent = (s) => `${s[0]},${s[1]},${s[2]},${s[3]}`;
+  for (const g of [0, 4]) { assert.equal(new Set(s0.slice(g, g + 4).map(layout)).size, 1, 'room groups share a room'); assert.ok(new Set(s0.slice(g, g + 4).map(agent)).size > 1); }
+  for (const g of [8, 12]) { assert.equal(new Set(s0.slice(g, g + 4).map(agent)).size, 1, 'agent groups share the agent'); assert.ok(new Set(s0.slice(g, g + 4).map(layout)).size > 1, 'in rooms that differ'); }
+  assert.notEqual(agent(s0[8]), agent(s0[12]), 'each agent group draws its own agent');
+  const mixed = P.transitionBatch(big, P.newWorldModel(big, 'image', 1, { ...TINY, group: 4, cross: 0.25, mix: 0.25 }), 16, W.seeded(4)).chains.map((c) => c.states[0]);
+  assert.equal(new Set(mixed.slice(0, 4).map(layout)).size, 1); assert.equal(new Set(mixed.slice(4, 8).map(layout)).size, 1);
+  assert.equal(new Set(mixed.slice(8, 12).map(agent)).size, 1, 'cross after the room groups'); assert.equal(new Set(mixed.slice(12, 16).map(layout)).size, 4, 'fresh rooms last');
+  const all = P.transitionBatch(big, P.newWorldModel(big, 'image', 1, { ...TINY, group: 4, cross: 2 }), 8, W.seeded(5)).chains.map((c) => c.states[0]);
+  assert.equal(new Set(all.slice(0, 4).map(agent)).size, 1, 'cross is capped at the batch'); assert.equal(new Set(all.slice(4, 8).map(agent)).size, 1);
+  const plain = P.transitionBatch(big, P.newWorldModel(big, 'image', 1, { ...TINY, group: 4 }), 8, W.seeded(6)), again = P.transitionBatch(big, P.newWorldModel(big, 'image', 1, { ...TINY, group: 4, cross: 0, mix: 0 }), 8, W.seeded(6));
+  assert.deepEqual(plain.chains, again.chains, 'no cross and no mix: round 1 batches exactly');
+});

@@ -46,6 +46,19 @@ test('W3: the in-browser timing receipt, ratio at least 10; pending without one'
   for (const bad of [null, {}, { latentMs: 0, pixelMs: 5 }, { latentMs: 5, pixelMs: 0 }, { latentMs: -1, pixelMs: 5 }, { latentMs: 'a', pixelMs: 5 }, { latentMs: 5, pixelMs: NaN }]) assert.deepEqual(C.speedClaim(bad), { pass: null, ratio: null, result: 'no in-browser measurement on file yet' });
 });
 
+test('W3 round 2: one reading per named browser, EVERY one must clear the bar; the receipt shows the slower', () => {
+  const a = { browser: 'Chrome', latentMs: 20, pixelMs: 300, backend: 'webgpu-cem', plans: 9 }, b = { browser: 'Edge', latentMs: 25, pixelMs: 240, backend: 'webgpu-cem', plans: 9 };
+  const both = C.speedClaim({ readings: [a, { ...b, pixelMs: 400 }] });
+  assert.equal(both.pass, true); assert.equal(both.ratio, 15); assert.match(both.result, /^Chrome: 15\.0× faster.* · Edge: 16\.0× faster/);
+  const one = C.speedClaim({ readings: [a, b] }); assert.equal(one.pass, false, 'one browser at 9.6× fails the claim'); assert.equal(one.ratio, 9.6);
+  assert.deepEqual(C.speedClaim({ readings: [a, { browser: 'Edge' }] }), { pass: null, ratio: null, result: 'a named browser has no measurement on file yet' });
+  assert.match(C.speedClaim({ readings: [{ latentMs: 1, pixelMs: 20 }] }).result, /^browser 1: 20\.0×/);
+  assert.equal(C.speedClaim({ readings: [], latentMs: 1, pixelMs: 20 }).ratio, 20, 'no readings: the single receipt');
+  const r = C.receipts(run([seed()], { readings: [a, b] })).find((x) => /Time per plan/.test(x.label));
+  assert.equal(r.was, '240 ms'); assert.equal(r.now, '25.0 ms'); assert.match(r.label, /9\.6×, the slower of 2 browsers/);
+  const r1 = C.receipts(run([seed()], a)).find((x) => /Time per plan/.test(x.label)); assert.equal(r1.was, '300 ms'); assert.doesNotMatch(r1.label, /slower/);
+});
+
 test('W4: R@1 at least 5× chance AND residual below untrained, every seed', () => {
   assert.equal(byId(C.verdicts(run([seed()]))).W4.pass, true);
   assert.equal(byId(C.verdicts(run([seed({ w4: { trained: { r1: 5 / 300, residual: 0.5 }, untrained: { residual: 0.9 }, chance: 1 / 300 } })]))).W4.pass, true, 'exactly 5× passes');

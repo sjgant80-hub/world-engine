@@ -324,3 +324,26 @@ test('golden streams: states, chains, captions and the noise draw, byte for byte
   assert.equal(digest([...states, ...c.actions, ...c.states.flatMap((s) => Array.from(s)), after]), '527bb8770242dd9c', 'golden');
   assert.equal(createHash('sha256').update(words).digest('hex').slice(0, 16), 'eda380f6c992d678', 'golden captions');
 });
+
+test('round 2 · rehouse: the agent kept exactly, every box on the floor put elsewhere at random, never on the agent', () => {
+  const m = W.parseMap('######\n#Ac..#\n#....#\n#B...#\n#..c.#\n######'), R = W.seeded(9);
+  let moved = 0;
+  for (let i = 0; i < 300; i++) {
+    const s = W.randomState(m, R), n = W.rehouse(m, s, R);
+    assert.deepEqual(Array.from(n.slice(0, 4)), Array.from(s.slice(0, 4)), 'cell, heading and load kept');
+    const cells = new Set();
+    for (let b = 0; b < m.mass.length; b++) {
+      if (b === s[3]) { assert.equal(n[4 + 2 * b], -1, 'a held box stays held'); continue; }
+      const x = n[4 + 2 * b], y = n[5 + 2 * b];
+      assert.ok(x >= 0 && !m.walls[y * m.W + x], 'on free floor'); assert.ok(!(x === s[0] && y === s[1]), 'never on the agent');
+      assert.ok(!cells.has(`${x},${y}`), 'one box per cell'); cells.add(`${x},${y}`);
+      if (x !== s[4 + 2 * b] || y !== s[5 + 2 * b]) moved++;
+    }
+  }
+  assert.ok(moved > 500, 'the room really changes: ' + moved);
+  const c = W.chain(m, W.seeded(2), 2, m.start, 'agent'), d = W.chain(m, W.seeded(2), 2, m.start);
+  assert.deepEqual(Array.from(c.states[0].slice(0, 4)), Array.from(m.start.slice(0, 4)), 'chain from the same agent'); assert.notDeepEqual(Array.from(d.states[0].slice(0, 2)), Array.from(m.start.slice(0, 2)), 'reseat moves the agent');
+  const st = m.start, keep = new Set([st[1] * m.W + st[0], ...m.mass.map((_, b) => st[5 + 2 * b] * m.W + st[4 + 2 * b])]);
+  const tight = { ...m, walls: Uint8Array.from(m.walls, (w, i) => (keep.has(i) ? 0 : 1)) }, cellsOf = (s) => m.mass.map((_, b) => `${s[4 + 2 * b]},${s[5 + 2 * b]}`).sort().join('|');
+  for (let i = 0; i < 5; i++) assert.equal(cellsOf(W.rehouse(tight, st, W.seeded(i))), cellsOf(st), 'no free floor but the boxes\' own: they only trade places');
+});

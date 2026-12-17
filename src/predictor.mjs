@@ -8,11 +8,11 @@
 // planner has to draw every imagined step.
 // Pure: the backend `be` supplies gemm (CPU here, WebGPU in the page); nothing here touches a DOM or a file.
 import { mulberry32 } from './kernel.mjs';
-import { makeEncoder, encoderForward, encoderBackward, encoderParams, makeMLP, mlpForward, mlpBackward, adamStep, zeroGrads, lrAt } from './nn.mjs';
+import { makeEncoder, encoderForward, encoderBackward, encoderParams, makeMLP, mlpForward, mlpBackward, adamStep, zeroGrads, lrAt, makeEmbedding, embedLookup, embedBackward } from './nn.mjs';
 import { lejepa, epGrid } from './jepa.mjs';
-import { chain, randomState, renderImage, captionTokens, makeLook, imgDim, vocabOf, MAX_LEN, N_ACTIONS, CELL } from './world.mjs';
+import { chain, randomState, renderImage, captionTokens, makeLook, imgDim, vocabOf, MAX_LEN, MAX_BOXES, N_ACTIONS, CELL, PAD, EOS } from './world.mjs';
 
-export const DEFAULTS = { hidden: 256, feat: 64, projHidden: 64, k: 32, embDim: 12, predHidden: 128, pixHidden: 256, standardize: true, patch: true, patchDim: 8, group: 8 };
+export const DEFAULTS = { hidden: 256, feat: 64, projHidden: 64, k: 32, embDim: 12, predHidden: 128, pixHidden: 256, standardize: true, patch: true, patchDim: 8, group: 8, mix: 0, cross: 0, clauses: false, clauseLen: 16, clauseHidden: 64, clauseDim: 32 };
 // A camera frame is standardised before the encoder sees it (zero mean, unit spread per frame), as an image pipeline does: the
 // light level and contrast of the room are nuisance, the layout is the signal.
 function standardize(px) {
@@ -35,20 +35,64 @@ function makePatchEncoder(spec, seed) {
   const rng = mulberry32(seed), C = spec.W * spec.H, cellDim = CELL * CELL * 3;
   return { spec, C, cellDim, patch: makeMLP(rng, [cellDim, spec.patchDim], true), backbone: makeMLP(rng, [C * spec.patchDim, spec.hidden, spec.feat], true), proj: makeMLP(rng, [spec.feat, spec.projHidden, spec.k], false) };
 }
+// THE CLAUSE READER (round 2, W4). A caption is a few clauses ("the robot is at row 5 column two moving east", "a crate at column
+// three row 6") in any order, each said many ways. A flat network over 48 fixed token slots cannot tie "column three" to "the
+// robot" when the phrase moves; round 1's text model carried neither the agent's cell nor the boxes (linear read-out R² ≈ 0).
+// So the text encoder reads as the image encoder does: ONE small network shared by every clause (what the cell layer is to
+// the image) turns a clause into a code of what is where, and the codes are SUMMED, so clause order cannot matter and the
+// number of boxes still shows. clausify: token rows → C clauses × CL tokens (PAD-filled) and which clauses are there.
+function clausify(ids, andId, n, L, C, CL) {
+  const T = new Int32Array(n * C * CL).fill(PAD), on = new Uint8Array(n * C);
+  for (let b = 0; b < n; b++) {
+    let c = 0, t = 0;
+    for (let i = 0; i < L; i++) {
+      const w = ids[b * L + i];
+      if (w === PAD || w === EOS) break;
+      if (w === andId) { if (t > 0) { c++; t = 0; } if (c >= C) break; continue; }
+      if (t < CL) T[(b * C + c) * CL + t] = w;
+      t++; on[b * C + c] = 1;
+    }
+  }
+  return { T, on };
+}
+function makeClauseEncoder(spec, seed) {
+  const rng = mulberry32(seed);
+  return { spec, emb: makeEmbedding(rng, spec.vocab, spec.embDim), clause: makeMLP(rng, [spec.clauseLen * spec.embDim, spec.clauseHidden, spec.clauseDim], true),
+    backbone: makeMLP(rng, [spec.clauseDim, spec.hidden, spec.feat], true), proj: makeMLP(rng, [spec.feat, spec.projHidden, spec.k], false) };
+}
+async function clauseFwd(be, enc, X, n) {
+  const sp = enc.spec, C = sp.clauses, CL = sp.clauseLen, cd = sp.clauseDim, { T, on } = clausify(X, sp.and, n, sp.seqLen, C, CL);
+  const cf = await mlpForward(be, enc.clause, embedLookup(enc.emb, T, n * C, CL), n * C), pool = new Float32Array(n * cd);
+  for (let r = 0; r < n * C; r++) if (on[r]) { const b = Math.floor(r / C); for (let j = 0; j < cd; j++) pool[b * cd + j] += cf.out[r * cd + j]; }
+  const bb = await mlpForward(be, enc.backbone, pool, n), pj = await mlpForward(be, enc.proj, bb.out, n);
+  return { h: bb.out, z: pj.out, T, on, cf, bb, pj };
+}
+async function clauseBwd(be, enc, cache, dz, n) {
+  const sp = enc.spec, C = sp.clauses, CL = sp.clauseLen, cd = sp.clauseDim;
+  const dH = await mlpBackward(be, enc.proj, cache.pj, dz, n, true), dPool = await mlpBackward(be, enc.backbone, cache.bb, dH, n, true), dC = new Float32Array(n * C * cd);
+  for (let r = 0; r < n * C; r++) if (cache.on[r]) { const b = Math.floor(r / C); dC.set(dPool.subarray(b * cd, (b + 1) * cd), r * cd); }
+  const dE = await mlpBackward(be, enc.clause, cache.cf, dC, n * C, true);
+  embedBackward(enc.emb, cache.T, dE, n * C, CL);
+}
 // one interface over both encoder kinds: nn.mjs's (image MLP, text embedding + MLP) and the cell encoder above
 async function encFwd(be, enc, X, n) {
+  if (enc.spec.kind === 'clauses') return clauseFwd(be, enc, X, n);
   if (enc.spec.kind !== 'patch') return encoderForward(be, enc, X, n, true);
   const P = await mlpForward(be, enc.patch, X, n * enc.C), bb = await mlpForward(be, enc.backbone, P.out, n), pj = await mlpForward(be, enc.proj, bb.out, n);
   return { h: bb.out, z: pj.out, P, bb, pj };
 }
 async function encBwd(be, enc, X, cache, dz, n) {
+  if (enc.spec.kind === 'clauses') return clauseBwd(be, enc, cache, dz, n);
   if (enc.spec.kind !== 'patch') return encoderBackward(be, enc, X, cache, dz, null, n);
   const dH = await mlpBackward(be, enc.proj, cache.pj, dz, n, true), dP = await mlpBackward(be, enc.backbone, cache.bb, dH, n, true);
   await mlpBackward(be, enc.patch, cache.P, dP, n * enc.C, false);
   return null;
 }
-function encParams(enc) { return enc.spec.kind === 'patch' ? [enc.patch, enc.backbone, enc.proj].flatMap(mlpParams) : encoderParams(enc); }
-function buildEncoder(spec, seed) { return spec && spec.kind === 'patch' ? makePatchEncoder(spec, seed) : makeEncoder(spec, seed); }
+function encParams(enc) {
+  if (enc.spec.kind === 'clauses') return [...[enc.clause, enc.backbone, enc.proj].flatMap(mlpParams), { w: enc.emb.E, g: enc.emb.gE, decay: false }];
+  return enc.spec.kind === 'patch' ? [enc.patch, enc.backbone, enc.proj].flatMap(mlpParams) : encoderParams(enc);
+}
+function buildEncoder(spec, seed) { return spec && spec.kind === 'patch' ? makePatchEncoder(spec, seed) : spec && spec.kind === 'clauses' ? makeClauseEncoder(spec, seed) : makeEncoder(spec, seed); }
 
 // ---- the models ------------------------------------------------------------------------------------------------------
 function mlpParams(mlp) { const ps = []; for (const L of mlp.layers) { ps.push({ w: L.W, g: L.gW, decay: true }); ps.push({ w: L.b, g: L.gb, decay: false }); } return ps; }
@@ -56,12 +100,13 @@ function mlpParams(mlp) { const ps = []; for (const L of mlp.layers) { ps.push({
 function newWorldModel(m, modality, seed, cfg) {
   const c = { ...DEFAULTS, ...(cfg || {}) }, vocab = vocabOf(m);
   const spec = modality === 'text'
-    ? { kind: 'text', vocab: vocab.length, seqLen: MAX_LEN, embDim: c.embDim, hidden: c.hidden, feat: c.feat, projHidden: c.projHidden, k: c.k }
+    ? c.clauses ? { kind: 'clauses', vocab: vocab.length, seqLen: MAX_LEN, embDim: c.embDim, clauseLen: c.clauseLen, clauses: 1 + MAX_BOXES, and: vocab.indexOf('and'), clauseHidden: c.clauseHidden, clauseDim: c.clauseDim, hidden: c.hidden, feat: c.feat, projHidden: c.projHidden, k: c.k }
+      : { kind: 'text', vocab: vocab.length, seqLen: MAX_LEN, embDim: c.embDim, hidden: c.hidden, feat: c.feat, projHidden: c.projHidden, k: c.k }
     : c.patch ? { kind: 'patch', W: m.W, H: m.H, patchDim: c.patchDim, hidden: c.hidden, feat: c.feat, projHidden: c.projHidden, k: c.k }
       : { kind: 'image', inDim: imgDim(m), hidden: c.hidden, feat: c.feat, projHidden: c.projHidden, k: c.k };
   const enc = buildEncoder(spec, seed);
   const pred = makeMLP(mulberry32(seed * 977 + 5), [c.k + N_ACTIONS, c.predHidden, c.predHidden, c.k], false);
-  return { modality: modality === 'text' ? 'text' : 'image', enc, pred, k: c.k, vocab: modality === 'text' ? vocab : null, std: modality !== 'text' && c.standardize !== false, group: c.group };
+  return { modality: modality === 'text' ? 'text' : 'image', enc, pred, k: c.k, vocab: modality === 'text' ? vocab : null, std: modality !== 'text' && c.standardize !== false, group: c.group, mix: c.mix, cross: c.cross };
 }
 function newPixelModel(m, seed, cfg) {
   const c = { ...DEFAULTS, ...(cfg || {}) }, D = imgDim(m);
@@ -92,9 +137,17 @@ function prep(m, model, px) { const a = model.std ? standardize(px) : px; return
 function transitionBatch(m, model, B, rng) {
   const modality = model.modality, vocab = model.vocab, per = Math.max(1, model.group || 1);
   // `group` stretches share one room layout (boxes where they are, the agent somewhere else in it): within a batch the agent is
-  // then what differs, so the encoder must see it to keep the batch spread (SIGReg)
+  // then what differs, so the encoder must see it to keep the batch spread (SIGReg). `mix` (round 2): that share of the batch
+  // is instead one stretch per fresh room. `cross` (round 2): that share is grouped the OTHER way — `group` stretches share one
+  // AGENT (cell, heading, load) in rooms that differ — so within those groups only the boxes differ, and the encoder must see them.
+  const fresh = Math.max(0, Math.min(B, Math.round(B * (model.mix > 0 ? model.mix : 0)))), cross = Math.max(0, Math.min(B - fresh, Math.round(B * (model.cross > 0 ? model.cross : 0)))), rooms = B - fresh - cross;
   let room = null;
-  const chains = Array.from({ length: B }, (_, b) => { if (per === 1) return chain(m, rng, 2); if (b % per === 0) room = randomState(m, rng); return chain(m, rng, 2, room); }), a0 = new Int32Array(B), a1 = new Int32Array(B);
+  const chains = Array.from({ length: B }, (_, b) => {
+    if (per === 1 || b >= B - fresh) return chain(m, rng, 2);
+    if (b < rooms) { if (b % per === 0) room = randomState(m, rng); return chain(m, rng, 2, room); }
+    if ((b - rooms) % per === 0) room = randomState(m, rng);
+    return chain(m, rng, 2, room, 'agent');
+  }), a0 = new Int32Array(B), a1 = new Int32Array(B);
   chains.forEach((c, b) => { a0[b] = c.actions[0]; a1[b] = c.actions[1]; });
   const dim = modality === 'text' ? MAX_LEN : imgDim(m), X = modality === 'text' ? new Int32Array(6 * B * dim) : new Float32Array(6 * B * dim);
   for (let t = 0; t < 3; t++) for (let v = 0; v < 2; v++) for (let b = 0; b < B; b++) {
@@ -291,6 +344,8 @@ const safe = (fn) => (...a) => {
 };
 const mlpParamsSafe = safe(mlpParams);
 const standardizeSafe = safe(standardize);
+const clausifySafe = safe(clausify);
+const makeClauseEncoderSafe = safe(makeClauseEncoder);
 const patchifySafe = safe(patchify);
 const makePatchEncoderSafe = safe(makePatchEncoder);
 const encFwdSafe = safe(encFwd);
@@ -318,4 +373,4 @@ const toBundleSafe = safe(toBundle);
 const fromBundleSafe = safe(fromBundle);
 const pixelToJSONSafe = safe(pixelToJSON);
 const pixelFromJSONSafe = safe(pixelFromJSON);
-export { standardizeSafe as standardize, patchifySafe as patchify, makePatchEncoderSafe as makePatchEncoder, encFwdSafe as encFwd, encBwdSafe as encBwd, encParamsSafe as encParams, buildEncoderSafe as buildEncoder, prepSafe as prep, mlpParamsSafe as mlpParams, newWorldModelSafe as newWorldModel, newPixelModelSafe as newPixelModel, withActionsSafe as withActions, predictSafe as predict, predictBackwardSafe as predictBackward, transitionBatchSafe as transitionBatch, latentStepSafe as latentStep, slownessSafe as slowness, pixelStepSafe as pixelStep, trainSafe as train, encodeSafe as encode, observeSafe as observe, heldOutSafe as heldOut, predictionErrorSafe as predictionError, pixelErrorSafe as pixelError, bytesToB64Safe as bytesToB64, toBundleSafe as toBundle, fromBundleSafe as fromBundle, pixelToJSONSafe as pixelToJSON, pixelFromJSONSafe as pixelFromJSON };
+export { standardizeSafe as standardize, clausifySafe as clausify, makeClauseEncoderSafe as makeClauseEncoder, patchifySafe as patchify, makePatchEncoderSafe as makePatchEncoder, encFwdSafe as encFwd, encBwdSafe as encBwd, encParamsSafe as encParams, buildEncoderSafe as buildEncoder, prepSafe as prep, mlpParamsSafe as mlpParams, newWorldModelSafe as newWorldModel, newPixelModelSafe as newPixelModel, withActionsSafe as withActions, predictSafe as predict, predictBackwardSafe as predictBackward, transitionBatchSafe as transitionBatch, latentStepSafe as latentStep, slownessSafe as slowness, pixelStepSafe as pixelStep, trainSafe as train, encodeSafe as encode, observeSafe as observe, heldOutSafe as heldOut, predictionErrorSafe as predictionError, pixelErrorSafe as pixelError, bytesToB64Safe as bytesToB64, toBundleSafe as toBundle, fromBundleSafe as fromBundle, pixelToJSONSafe as pixelToJSON, pixelFromJSONSafe as pixelFromJSON };
