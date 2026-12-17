@@ -6,8 +6,9 @@
       <p><b>Latent MPC, in plain words.</b> Model-predictive control: before each move it imagines many possible futures, keeps the one that gets closest to the goal, takes its first step, then looks again and repeats. "Latent" means it imagines in its own 32-number summary of the world instead of drawing pictures, which is why it can imagine thousands of futures a second.</p>
       <p><b>What you need.</b> A recent desktop browser. With WebGPU (current Chrome or Edge) the heavy maths runs on your graphics chip; without it the same code runs on the processor. The exported planner is one HTML file that opens offline in the same browsers; the bundle runner needs Node 22.</p>
       <p><b>How long training takes.</b> On a laptop with built-in graphics, one training step took 0.28 s for the world model and 0.14 s for the pixel baseline, so the default 1,500 steps take about 10 minutes. The built-in worlds come trained (3,000 steps), ready to plan at once.</p>
-      <p><b>1 · Pick a world, or draw yours.</b> Choose Warehouse, Two rooms or Garden, or pick "My own world": type a map (# wall, . floor, A agent, c light crate, B heavy block) and your own words for the things in it.</p>
-      <p><b>2 · Give it a world model.</b> The three built-in worlds have a trained model ready: press "Load the trained model". For your own world press "Train on this world": the loss curve shows it learning, then it scores itself against "nothing changes".</p>
+      <p><b>1 · Pick a world, or draw yours.</b> Choose Warehouse, Two rooms or Garden, or pick "My own world": type a map from 4×4 up to 10×10 cells (# wall, . floor, A agent, c light crate, B heavy block, up to four boxes) and your own words for the things in it.</p>
+      <p><b>Changed your map?</b> A world model knows the world it was trained on: after you change walls or boxes, train again (the old model still plans in its old world).</p>
+      <p><b>2 · Give it a world model.</b> The three built-in worlds have a trained model ready: press "Load the trained model". For your own world press "Train on this world": it makes its own experience by letting an agent explore your map at random, the loss curve shows it learning, then it scores itself against "nothing changes".</p>
       <p><b>3 · Set a goal and let it plan.</b> Click a floor cell. Press "Plan and go": the gold lines are futures it imagined, the bright one is the plan it chose. Press "Race it against pixel planning" to watch the baseline try the same goal.</p>
       <p><b>4 · Drive it yourself.</b> The arrow pad (or your arrow keys, G to grab, D to drop) moves the agent by the real physics, so you can see what the model had to learn.</p>
       <p><b>5 · Take it with you.</b> "Export the world model" saves one JSON bundle; "Export an offline planner" saves a single HTML file with your model inside that plans on any machine with no network.</p>
@@ -39,7 +40,7 @@
 
     <details class="honest reveal" id="blueprint"><summary>THE BLUEPRINT · organ by organ, and who it builds on</summary><div class="in">
       <p><b>src/world.mjs</b> — the dynamic world: physics, the image and text views with their nuisance, your map and your words, goals and shortest walks.</p>
-      <p><b>src/nn.mjs, src/jepa.mjs, src/kernel.mjs</b> — forked byte for byte from platonic-stitch: hand-written backprop over one gemm, AdamW, LeJEPA with SIGReg, the rotation maths. Their mutation records carry over with them.</p>
+      <p><b>src/nn.mjs, src/jepa.mjs, src/kernel.mjs</b> — forked byte for byte from platonic-stitch: hand-written backprop over one gemm, AdamW, LeJEPA with SIGReg, the rotation maths. Every kernel here is mutation-gated again in this build (data/gates.json); GitHub's CI re-runs the gate on all but src/kernel.mjs, whose gate ran on the build's own Linux machine and whose bytes CI pins by hash.</p>
       <p><b>src/predictor.mjs</b> — the cell encoder, the action-conditioned predictor, the pixel baseline, training, held-out scoring, and the bundle format.</p>
       <p><b>src/planner.mjs</b> — the Cross-Entropy Method, batched rollouts, the MPC loop, and the drawing probe that turns an imagined z back into a cell on the map (drawing only: the planner never reads it).</p>
       <p><b>src/claims.mjs</b> — the four claims, each worked out from the recorded run, re-run in your tab by "Judge the run again".</p>
@@ -63,11 +64,11 @@
       <p><b>CEO.</b> A planning AI your company owns outright, built from your own layouts, with no vendor in the loop and nothing to renew.</p>
       <p><b>CFO.</b> Planning runs on machines you already have. Put your own figures in the calculator below: it shows what moving rollouts off a rented service takes off the bill.</p>
       <p><b>COO.</b> Map in, plan out, in minutes; the offline planner runs on the floor PC, with no network.</p>
-      <p><b>CTO and CISO.</b> Nothing leaves the browser tab: no upload, no telemetry, no account. The code is MIT-licensed and readable; every kernel is mutation-gated and the page re-runs its own claims.</p>
+      <p><b>CTO and CISO.</b> Nothing leaves the browser tab: no upload, no telemetry, no account, and no personal data is needed (a map and object names). Check the claims yourself: "Judge the run again" re-rules them in your tab, the repository re-runs the whole sealed run with one command (node scripts/sealed-run.mjs all), and every kernel is mutation-gated.</p>
       <p><b>Engineering teams.</b> A JSON bundle with documented weights, a Node runner (scripts/run-bundle.mjs) and a single-file HTML planner to drop into tools and tests.</p>
       <div class="row"><label for="ccSpend">your monthly planning / simulation cloud spend</label><input id="ccSpend" type="number" min="0" step="100" value="2000" style="width:110px"><label for="ccShare">% of it that is rollouts</label><input id="ccShare" type="number" min="0" max="100" value="40" style="width:70px"><label for="ccSeats">engineers</label><input id="ccSeats" type="number" min="1" value="5" style="width:70px"><button id="ccRun" class="btn ghost" type="button">Work it out</button></div>
       <p class="out" id="ccOut" aria-live="polite">Your figures, worked out by src/brochure.mjs in this tab.</p>
-      <p><b>Security and data protection.</b> Your maps, names and trained weights stay in the tab and in the files you save. The page sets no cookies and calls no server after it loads.</p>
+      <p><b>Security and data protection.</b> Your maps, names and trained weights stay in the tab and in the files you save. No telemetry, no cookies, no account; after it loads, the page calls no server except to fetch its own ready-trained models from the same site.</p>
       <p><b>Deployment.</b> Static files: open the page, or host index.html on your own intranet, or hand the exported HTML planner to whoever needs it.</p>
       <p><b>Support and ownership.</b> Supplied by AI Native Solutions; the code is in the open repository under the MIT licence (use it, change it, ship it inside your own products), and you own every model you train.</p>
       <p><b>Risks, answered.</b> Your world must fit a grid of up to 10×10 cells with up to four boxes; within that, the sealed numbers above say exactly how well it plans and how fast.</p>
@@ -76,6 +77,7 @@
 
     <details class="honest reveal" id="sealed"><summary>THE SEALED RUN · protocol and every seed</summary><div class="in">
       <p><b>Order of work.</b> CLAIMS.md and src/claims.mjs written; every kernel and the claims hashed into SEAL.json; then the run, on a map the build was never tuned on, with model seeds and data seeds never used while building.</p>
+      <p><b>A seed</b> fixes the random start of one training run; three seeds are three independent trainings of the same design, so a claim has to hold three times.</p>
       <p><b>Per seed:</b> an image world model, a text world model and a pixel world model, each trained from scratch on that seed's experience; held-out transitions for W1; the same planning episodes for latent and pixel MPC for W2; 300 + 300 held-out states for W4. W3 is timed in a browser and saved as data/speed.json.</p>
       <div id="sealedTable">Sealing now.</div>
       <p id="w4why">Sealing now.</p>

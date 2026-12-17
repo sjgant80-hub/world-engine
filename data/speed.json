@@ -1,4 +1,81 @@
-{"v":"world-engine-speed/1","backend":"webgpu-rollout","latentMs":182.19999999925494,"pixelMs":464.5,"plans":9,"plan":{"N":256,"H":8,"iters":3},"latentAll":[200.19999999925494,167,183.59999999962747,149.90000000037253,248,182.19999999925494,184.09999999962747,166.30000000074506,151.19999999925494],"pixelAll":[452.90000000037253,469.30000000074506,497.90000000037253,499.69999999925494,507.5,416.69999999925494,464.5,367.09999999962747,447.6000000014901],"world":"rooms","ua":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36","at":"2026-12-17T07:00:21.346Z",
+{
+ "v": "world-engine-speed/1",
+ "backend": "webgpu-rollout",
+ "latentMs": 182.19999999925494,
+ "pixelMs": 464.5,
+ "plans": 9,
+ "plan": {
+  "N": 256,
+  "H": 8,
+  "iters": 3
+ },
+ "latentAll": [
+  200.19999999925494,
+  167,
+  183.59999999962747,
+  149.90000000037253,
+  248,
+  182.19999999925494,
+  184.09999999962747,
+  166.30000000074506,
+  151.19999999925494
+ ],
+ "pixelAll": [
+  452.90000000037253,
+  469.30000000074506,
+  497.90000000037253,
+  499.69999999925494,
+  507.5,
+  416.69999999925494,
+  464.5,
+  367.09999999962747,
+  447.6000000014901
+ ],
+ "world": "rooms",
+ "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+ "at": "2026-12-17T07:00:21.346Z",
  "where": "the live page https://sjgant80-hub.github.io/world-engine/, Chrome on the builder's laptop, the page's own 'Time both planners here' control, the rooms model; the first and only sealed timing",
- "exploratory": { "note": "after the timing, same tab: one rollout round (256 futures x 8 steps) and an EMPTY GPU queue round-trip, ms", "latentRolloutRound": [40.8,66.2,49.7,66.4,67.4,66.9,66,66.6,68.6,48.9], "pixelRolloutRound": [165.5,166.2,183.3,149.7,116.3,136.7], "emptyQueueRoundTrip": [47.5,48.6,50.5,49.2,33.7,51.3,31.7,33.5,33.6,32.7] }
+ "exploratory": {
+  "note": "after the timing, same tab: one rollout round (256 futures x 8 steps) and an EMPTY GPU queue round-trip, ms",
+  "latentRolloutRound": [
+   40.8,
+   66.2,
+   49.7,
+   66.4,
+   67.4,
+   66.9,
+   66,
+   66.6,
+   68.6,
+   48.9
+  ],
+  "pixelRolloutRound": [
+   165.5,
+   166.2,
+   183.3,
+   149.7,
+   116.3,
+   136.7
+  ],
+  "emptyQueueRoundTrip": [
+   47.5,
+   48.6,
+   50.5,
+   49.2,
+   33.7,
+   51.3,
+   31.7,
+   33.5,
+   33.6,
+   32.7
+  ],
+  "secondReading": {
+   "where": "the race on the live page, headless Edge with WebGPU, the same laptop, warehouse model, after the sealed timing; not the sealed number",
+   "latentMsPerPlan": 37.5,
+   "latentPlans": 8,
+   "pixelMsPerPlan": 592.7,
+   "pixelPlans": 24,
+   "ratio": 15.8
+  }
+ }
 }

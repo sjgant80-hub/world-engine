@@ -23,11 +23,16 @@ export const NOTHING_TO_MUTATE = {
   'vendor/light/**': 'LIGHT (pinned by SHA-256 in vendor/light/SOURCE.json, held by test/light.test.mjs) and its store shim, byte for byte; the shim is mutation-gated in house-standard, the codec in konomi-tongue',
 };
 
+// gated on this build's own rail, not re-run on GitHub's hosted runner: the record in data/gates.json is the witness v0.6 run
+// on Linux, and test/fork.test.mjs pins the file's bytes by SHA-256, so any change turns CI red until the file is gated again
+export const GATED_OFF_CI = {
+  'src/kernel.mjs': 'byte-identical fork of platonic-stitch\'s gated kernel; 146/161 killed, 0 survived on the build\'s Linux rail. Its symEig mutants that stop the Jacobi sweep converging (line 79, q < n → q <= n, measured over 90 s a run) grind through 60 sweeps of the 512×512 test; on GitHub\'s hosted runner the host shut the job down about 4 minutes in, twice, at that mutant. So CI pins its bytes (test/fork.test.mjs) instead of re-running it',
+};
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i < 0 ? null : args[i + 1]; };
 const witness = opt('--witness'), only = opt('--only'), checkMode = args.includes('--check');
 // --list: the gated files as JSON, so CI can gate each in a job of its own (one job for all would run for hours)
-if (args.includes('--list')) { console.log(JSON.stringify(GATED.map(([f]) => f))); process.exit(0); }
+if (args.includes('--list')) { console.log(JSON.stringify(GATED.map(([f]) => f).filter((f) => !GATED_OFF_CI[f]))); process.exit(0); }
 // --record: the committed record lists exactly the gated files, each CLEAN, and its totals are theirs
 if (args.includes('--record')) {
   const g = existsSync('data/gates.json') ? JSON.parse(readFileSync('data/gates.json', 'utf8')) : { files: {} }, rows = Object.values(g.files || {});
