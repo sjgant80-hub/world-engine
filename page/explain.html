@@ -95,5 +95,6 @@
       <p><b>Grid worlds.</b> Worlds are grids of 4 to 10 cells a side with up to four boxes, seen as 2×2-pixel cells.</p>
       <p><b>Sealed maps.</b> The round-2 verdict is one map (garden) and three seeds, with round 1's map re-run beside it; your own world gets its own numbers when you train it here.</p>
       <p><b>Small models.</b> The encoder and predictor are small multilayer networks trained in minutes, sized to train in a browser tab.</p>
+      <p><b>Where the boxes are.</b> Both world models know where the agent is; neither yet carries the layout of the boxes in a form a rotation can line up (measured on every sealed seed). Planning still steers round and through boxes, because the predictor learns what a push does; matching an image to its exact sentence leans on the agent. This is round 3's named cause.</p>
       <p><b>The probe draws.</b> The gold lines come from a linear read-out of z, fitted only to draw; the planner never sees it.</p>
     </div></details>

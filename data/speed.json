@@ -1,0 +1,128 @@
+{
+ "v": "world-engine-speed/2",
+ "round": 2,
+ "seal": "a552e4450607",
+ "world": "garden",
+ "where": "the live page https://sjgant80-hub.github.io/world-engine/, its own 'Time both planners here' control (one warm-up plan, then the median of 9), the garden model, each browser in a fresh profile driven over the DevTools protocol, the tab in front, no local model loaded, the builder's laptop (Intel Iris Xe graphics); the round-2 protocol registered in CLAIMS.md before the timing",
+ "readings": [
+  {
+   "browser": "Google Chrome",
+   "v": "world-engine-speed/2",
+   "backend": "webgpu-cem",
+   "latentMs": 35,
+   "pixelMs": 393.1000000014901,
+   "plans": 9,
+   "plan": {
+    "N": 256,
+    "H": 8,
+    "iters": 3
+   },
+   "readbacksPerPlan": 1,
+   "latentAll": [
+    43,
+    24.100000001490116,
+    35,
+    41.79999999701977,
+    26.599999994039536,
+    40.19999999552965,
+    35.70000000298023,
+    22.30000000447035,
+    17
+   ],
+   "pixelAll": [
+    397.8999999985099,
+    490.69999999552965,
+    393.1000000014901,
+    385.79999999701977,
+    485.1000000014901,
+    409.6000000014901,
+    370.1000000014901,
+    328.8999999985099,
+    291.5
+   ],
+   "floorMs": 0.8000000044703484,
+   "floorAll": [
+    4.199999995529652,
+    4.300000004470348,
+    1,
+    0.3999999985098839,
+    0.6000000014901161,
+    1.1000000014901161,
+    0.5,
+    0.5999999940395355,
+    0.8000000044703484
+   ],
+   "world": "garden",
+   "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+   "at": "2026-12-17T14:25:29.029Z",
+   "adapter": {
+    "vendor": "intel",
+    "architecture": "gen-12lp",
+    "fallback": false
+   },
+   "visibility": "visible",
+   "check": "3 rounds \u00d7 256 sequences: dice, scores, refit and kept plan agree with the CPU kernel"
+  },
+  {
+   "browser": "Microsoft Edge",
+   "v": "world-engine-speed/2",
+   "backend": "webgpu-cem",
+   "latentMs": 24.5,
+   "pixelMs": 392.29999999701977,
+   "plans": 9,
+   "plan": {
+    "N": 256,
+    "H": 8,
+    "iters": 3
+   },
+   "readbacksPerPlan": 1,
+   "latentAll": [
+    40.399999998509884,
+    24.5,
+    31.299999997019768,
+    27.299999997019768,
+    22.19999999552965,
+    16.100000001490116,
+    33.399999998509884,
+    21.600000001490116,
+    20.200000002980232
+   ],
+   "pixelAll": [
+    490.3999999985099,
+    337,
+    412.40000000596046,
+    435.6000000014901,
+    383,
+    387.6000000014901,
+    392.29999999701977,
+    399.69999999552965,
+    325.5
+   ],
+   "floorMs": 0.6000000014901161,
+   "floorAll": [
+    13.100000001490116,
+    1.1000000014901161,
+    0.6000000014901161,
+    0.6000000014901161,
+    0.5,
+    0.5999999940395355,
+    1.6000000014901161,
+    1.3000000044703484,
+    0.5999999940395355
+   ],
+   "world": "garden",
+   "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+   "at": "2026-12-17T14:25:51.949Z",
+   "adapter": {
+    "vendor": "intel",
+    "architecture": "gen-12lp",
+    "fallback": false
+   },
+   "visibility": "visible",
+   "check": "3 rounds \u00d7 256 sequences: dice, scores, refit and kept plan agree with the CPU kernel"
+  }
+ ],
+ "at": "2026-12-17T14:26:04.932Z",
+ "conditions": "no local model loaded (Ollama /api/ps empty); other build sessions' jobs were running on the laptop during the timing (processor 43-55% busy), as they would be on a working machine",
+ "protocol": "CLAIMS.md, round 2, W3: every browser named must clear 10x"
+}
