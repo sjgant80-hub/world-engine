@@ -6,7 +6,7 @@
       <p><b>Latent MPC, in plain words.</b> Model-predictive control: before each move it imagines many possible futures, keeps the one that gets closest to the goal, takes its first step, then looks again and repeats. "Latent" means it imagines in its own 32-number summary of the world instead of drawing pictures, which is why it can imagine thousands of futures a second.</p>
       <p><b>What you need.</b> A recent desktop browser. With WebGPU (current Chrome or Edge) the heavy maths runs on your graphics chip; without it the same code runs on the processor. The exported planner is one HTML file that opens offline in the same browsers; the bundle runner needs Node 22.</p>
       <p><b>How long training takes.</b> On a laptop with built-in graphics, one training step took 0.28 s for the world model and 0.14 s for the pixel baseline, so the default 1,500 steps take about 10 minutes. The built-in worlds come trained (3,000 steps), ready to plan at once.</p>
-      <p><b>1 · Pick a world, or draw yours.</b> Choose Warehouse, Two rooms or Garden, or pick "My own world": type a map from 4×4 up to 10×10 cells (# wall, . floor, A agent, c light crate, B heavy block, up to four boxes) and your own words for the things in it.</p>
+      <p><b>1 · Pick a world, or draw yours.</b> Choose Warehouse, Two rooms or Garden, or pick "My own world": type a map from 4×4 up to 10×10 cells (# wall, . floor, A agent, c light crate, B heavy block, up to four boxes) into the Map box, or press "Load a map file" for a .txt written the same way, add your own words for the things in it, and press "Use my world".</p>
       <p><b>Changed your map?</b> A world model knows the world it was trained on: after you change walls or boxes, train again (the old model still plans in its old world).</p>
       <p><b>2 · Give it a world model.</b> The three built-in worlds have a trained model ready: press "Load the trained model". For your own world press "Train on this world": it makes its own experience by letting an agent explore your map at random, the loss curve shows it learning, then it scores itself against "nothing changes".</p>
       <p><b>3 · Set a goal and let it plan.</b> Click a floor cell. Press "Plan and go": the gold lines are futures it imagined, the bright one is the plan it chose. Press "Race it against pixel planning" to watch the baseline try the same goal.</p>
@@ -82,6 +82,12 @@
       <div id="sealedTable">Sealing now.</div>
       <p id="w4why">Sealing now.</p>
       <p id="w3why">Sealing now.</p>
+    </div></details>
+
+    <details class="honest reveal" id="walk"><summary>BUYERS WALKED IT · what four buyer personas could not find, and what changed</summary><div class="in">
+      <p>A CEO, a CFO, a CTO / CISO and the robotics engineer who would use it read this page cold, on a local model on the builder's laptop (nothing sent out), and listed every gap (data/buyer-walk.json).</p>
+      <p><b>They could not find:</b> what hardware it needs; how long training takes; what "latent MPC" means; the licence; the grid sizes; where the training data comes from; whether there is telemetry; what a seed is; how to check the claims themselves; what happens when the map changes; how to load a map file.</p>
+      <p><b>Now on the page:</b> each answer is in START HERE, the brochure or the sealed run above, in plain words.</p>
     </div></details>
 
     <details class="honest reveal" id="limits"><summary>WHAT IT DOES NOT CLAIM</summary><div class="in">

@@ -1,0 +1,88 @@
+{
+ "v": "world-engine-buyer-walk/1",
+ "note": "buyer personas read the live page text cold on a local model (nothing sent out); round 1: one persona on a 7B model, round 2: four personas on a 3B model after the first fixes. Every gap below was answered on the page.",
+ "rounds": [
+  {
+   "model": "local 7B",
+   "at": "2026-12-17",
+   "readings": [
+    {
+     "persona": "CEO of a 40-person warehouse-robotics startup",
+     "reading": "- **Understanding**: The product is a world model that can be trained in a browser to plan actions in a grid-based environment. It can be used to plan actions for warehouse robotics or other grid-based tasks.\n- **Ownership**: The company can own the model and planner, which is a significant advantage.\n- **Clarity**: The page is unclear about the specific hardware requirements for running the offline planner.\n- **Missing**: There is no detailed explanation of the training process or the time required to train a model for a new environment.\n- **Confusing**: The term \"latent MPC\" is used without a clear explanation of what it means in the context of the product.\n- **Untrustworthy**: The page does not provide a clear explanation of the security measures in place to protect the model and data.\n- **Stopping Factor**: The page does not specify the cost of using the service or the licensing terms for the offline planner.\n- **First Click**: I would click on \"Export the world model\" to understand the file format and how to use it."
+    }
+   ]
+  },
+  {
+   "model": "local 3B",
+   "at": "2026-12-17T08:03:55.341Z",
+   "readings": [
+    {
+     "persona": "CEO of a 40-person warehouse-robotics startup",
+     "focus": "Is this something my company can own and use? What does it do for my business?",
+     "reading": "### What I Understand the Product Does:\n1. **World Model Training**: The product trains a world model in your browser, which learns how actions change the world and plans future actions.\n2. **Grid World Simulation**: It simulates actions in a grid world, including moving agents, loading and unloading crates, and handling heavy blocks.\n3. **Planning**: The model can plan actions to reach goals, even in complex scenarios with obstacles.\n4. **Latent Space Planning**: It uses a latent space for planning, which is faster and more robust compared to pixel-based planning.\n5. **Exportable**: The trained model can be exported as a JSON bundle or an offline planner HTML file.\n6. **Versatile**: The model can be trained on various maps and used for different environments (warehouse, game levels, etc.).\n\n### Gaps and Concerns:\n1. **Clarity on Grid Size**: The product mentions up to 10×10 cells, but doesn't specify if this is the maximum size or if smaller grids are supported.\n2. **Training Time**: The training process seems intensive, requiring 10 minutes on a laptop. How does this scale for larger or more complex scenarios?\n3. **Performance Comparison**: The product mentions that latent planning is faster (2.5×) than pixel planning, but doesn't provide benchmarks for real-world applications.\n4. **Security Concerns**: The product states that no data leaves the browser tab. However, does this include telemetry or any other data collection?\n5. **Model Stability**: The sealed numbers are provided for a specific map and seeds. Are these numbers stable across different maps and seeds, or are they highly dependent on the initial conditions?\n6. **User Interface**: The product mentions using arrow keys or arrow pad to drive the agent, but doesn't provide clear instructions or examples.\n7. **Training Data**: How is the training data generated? Is it randomly generated or does it need to be manually provided?\n8. **Integration**: Does the product integrate well with existing tools and systems, or is it a standalone solution?\n\n### One Thing I Would Click First:\n**\"Export the world model\"** to ensure I have a standalone, usable model that can be deployed in different environments."
+    },
+    {
+     "persona": "CFO of a logistics firm paying for cloud simulation",
+     "focus": "What does it save us, is the cost case honest, and what is the catch?",
+     "reading": "### Understanding the Product\n\n1. **What it does:**\n   - The product is a world model that you train in your own browser. It watches an agent act in a grid world, learns how each action changes the world, and then plans by imagining futures in its own latent space.\n   - It can handle different worlds, including custom maps and rooms, and can be used for planning and simulation.\n   - The planner can be exported as a single HTML file for offline use, and the trained model can be saved as a JSON bundle for easy sharing and deployment.\n\n### Gaps and Concerns\n\n2. **Anything unclear, missing, confusing, or untrustworthy:**\n   - **Training Process:** It's not clear how the training process works, especially the role of SIGReg and the room-grouping mechanism.\n   - **Training Time:** The training time is mentioned as 10 minutes for a laptop with built-in graphics, but the actual time could vary based on the complexity of the world and the model.\n   - **Model Seeds and Data Seeds:** The use of seeds for training is not fully explained, and it's unclear how these seeds affect the model's performance.\n   - **Pixel vs. Latent MPC:** The performance difference between pixel MPC and latent MPC is not fully explained, and it's unclear which one is more accurate or faster.\n   - **Alignment and Security:** The alignment and security aspects are not fully detailed, especially how the models are sealed and the implications of using these models in a business context.\n\n3. **One thing I would click first:**\n   - **\"Pick a world, or draw yours\"** button to start using the product with a custom map or choose one of the built-in worlds."
+    },
+    {
+     "persona": "CTO / CISO at a regulated manufacturer",
+     "focus": "Is our data safe, how is it deployed, how do we know the claims are true?",
+     "reading": "### Understanding the Product\n1. **What it does**: The product is a browser-based AI model that trains a world model of a user's environment (like a warehouse floor, game level, or test rig). It learns how actions change the environment and plans by imagining futures in its own latent space. The user can set goals and let the AI plan and execute actions within the environment.\n\n### GAPS and Concerns\n2. **Data Safety**: The product mentions that no data leaves the browser tab. However, I am concerned about the security of the data within the browser. How is the data encrypted and protected? Is there any risk of data leakage if the browser is compromised?\n3. **Deployment and Security**: The product mentions that nothing leaves the browser tab, but I am still concerned about the security of the environment where the browser is running. Are there any security measures in place to protect against malicious actors who might try to access or manipulate the environment?\n4. **Claims and Transparency**: The product claims that the latent model plans faster and better than a pixel-based model. However, I am unsure about the validity of these claims. Are there any independent tests or benchmarks that support these claims? How do I know these claims are true?\n5. **Training and Data**: The product mentions that the model is trained on the user's map and words. However, I am concerned about the quality and diversity of the training data. How many different maps and scenarios are used for training? Are there any guarantees that the model will perform well on unseen environments?\n6. **User Control and Customization**: The product allows users to pick their own world and provide their own map and words. However, I am concerned about the level of control. Can users modify the map or words after training? How does the model handle unexpected or complex scenarios?\n7. **Performance**: The product claims that the latent model plans faster and better. However, I am concerned about the performance in real-world scenarios. How does the model handle real-world constraints like physics, sensor noise, and real-time requirements?\n8. **Privacy and Compliance**: The product mentions that no data leaves the browser tab and that the code is open-source under the MIT license. However, I am concerned about compliance with data protection regulations. Are there any specific regulations or compliance requirements that the product needs to meet?\n\n### First Thing to Click\n9. **Export the World Model**: I would first click the option to export the world model. This would allow me to save the trained model as a JSON bundle, which I can then use to run the planner offline or integrate it into other tools. Understanding how the model performs in real-world scenarios will be crucial, so I would want to verify the claims by running the model myself."
+    },
+    {
+     "persona": "Robotics engineer who will actually use it",
+     "focus": "Can I load my own floor plan, train, plan, and take the model with me? What fails?",
+     "reading": "### Bullet Points\n\n1. **What I Understand the Product Does:**\n   - The product is an AI that trains a world model in my browser to predict and plan actions in a grid world.\n   - It learns how actions change the world and plans by imagining futures in its own latent space.\n   - The model can be trained on my own map and words for objects, and then used to plan actions.\n\n2. **Gaps and Confusions:**\n   - **Loading My Own Floor Plan:** I am unsure how to load my own map file. The text mentions \"Pick a world, or draw your own,\" but does not specify how to do so.\n   - **Training and Plan Execution:** I am unclear about the steps to train the model and execute the plan. The process seems complex and requires multiple steps.\n   - **Exporting the Model:** I am not sure how to export the trained model or the offline planner. The documentation mentions exporting a JSON bundle and an HTML file, but does not provide clear instructions.\n   - **Training Time:** The training process seems time-consuming, with a default of 1,500 steps taking about 10 minutes on a laptop. I am unsure how to estimate the time for training on my own map.\n   - **Sealed Results and Claims:** The sealed results and claims are not detailed enough. I am unclear about the specific metrics and how they are derived.\n\n3. **First Thing to Click:**\n   - **Load a Map File:** I would click this first to start the process of loading my own map and words for objects, as it seems to be the initial step in the process."
+    }
+   ]
+  }
+ ],
+ "fixes": [
+  [
+   "no hardware requirements",
+   "START HERE: What you need (browser, WebGPU or processor, Node 22 for the runner)"
+  ],
+  [
+   "no training time",
+   "START HERE: measured 0.28 s and 0.14 s a step, about 10 minutes for 1,500 steps"
+  ],
+  [
+   "latent MPC unexplained",
+   "START HERE: Latent MPC, in plain words"
+  ],
+  [
+   "licence unclear",
+   "Brochure: MIT licence, use it, change it, ship it"
+  ],
+  [
+   "grid size",
+   "START HERE step 1: 4×4 to 10×10, up to four boxes"
+  ],
+  [
+   "where training data comes from",
+   "START HERE step 2: an agent exploring your map at random"
+  ],
+  [
+   "telemetry",
+   "Brochure: no telemetry, no cookies, no account"
+  ],
+  [
+   "what seeds are",
+   "The sealed run: what a seed is"
+  ],
+  [
+   "how to check the claims",
+   "Brochure CTO: Judge the run again, one-command sealed run, mutation gate"
+  ],
+  [
+   "changed map",
+   "START HERE: Changed your map? train again"
+  ],
+  [
+   "how to load a map file",
+   "START HERE step 1: paste it or press Load a map file"
+  ]
+ ]
+}
