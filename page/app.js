@@ -62,6 +62,7 @@ function cellAt(ev) {
 
 // ---- the world -----------------------------------------------------------------------------------------------------------
 function setWorld(m, key, note) {
+  if (S.busy) S.stop = true;
   S.m = m; S.worldKey = key; S.s = Int16Array.from(m.start); S.goal = null; S.trail = []; S.trail2 = []; S.futures = [];
   S.model = null; S.pixel = null; S.probe = null; S.roll = null; S.rollPix = null; S.origin = '';
   $('hudModel').textContent = 'none';
@@ -120,14 +121,17 @@ async function fitDrawingProbe(model, m) {
   const z = (await PREDICTOR.encode(be, model, X, n)).z;
   return PLANNER.fitProbe(z, T, n, model.k, 1e-2);
 }
+const busyNote = (id) => { $(id).innerHTML = '<span class="gold">Busy: the current step is still running. Press Stop, or wait for it to finish.</span>'; };
 async function loadSealed() {
-  if (S.busy) return;
+  if (S.busy) { busyNote('trainOut'); return; }
   if (S.worldKey === 'own') { $('trainOut').innerHTML = 'Your own world has no trained model yet: press <b>Train on this world</b>.'; return; }
   S.busy = true; $('trainOut').textContent = 'Loading the trained world model…';
   try {
-    const j = await getJSON(`data/models/${S.worldKey}.json`), got = j && PREDICTOR.fromBundle(j);
+    const world = S.m, j = await getJSON(`data/models/${S.worldKey}.json`), got = j && PREDICTOR.fromBundle(j);
+    if (S.m !== world) return;                       // the visitor picked another world while this one loaded
     if (!got) { $('trainOut').innerHTML = 'No trained model on file for this world: press <b>Train on this world</b>.'; return; }
     const pixel = j.pixel ? PREDICTOR.pixelFromJSON(j.pixel) : null, probe = j.probe ? { k: j.probe.k, W: Float32Array.from(j.probe.W) } : await fitDrawingProbe(got.model, S.m);
+    if (S.m !== world) return;
     await attach(got.model, pixel, probe, `trained · ${j.trainedSteps || '?'} steps`);
     S.trainedSteps = j.trainedSteps || 0;
     $('trainOut').innerHTML = `<span class="pass">Loaded.</span> Encoder + action predictor (${j.trainedSteps || '?'} steps${j.seed ? `, seed ${j.seed}` : ''})${pixel ? ' and the pixel baseline' : ''}. Click a goal and press <b>Plan and go</b>.`;
@@ -148,7 +152,7 @@ function chart(points) {
   }
 }
 async function train() {
-  if (S.busy) return;
+  if (S.busy) { busyNote('trainOut'); return; }
   S.busy = true; S.stop = false;
   try {
     const be = await engine(), m = S.m, steps = Math.max(100, Math.min(6000, Number($('trainSteps').value) || 1500)), seed = (Date.now() % 100000) + 1;
@@ -163,6 +167,7 @@ async function train() {
       const t1 = now();
       await PREDICTOR.train(be, pixel, m, { steps, batch: 32, seed }, { onStep: async (s, info) => { if (s % 10 === 0) { $('trainOut').innerHTML = `pixel baseline · step ${s}/${steps} · frame error ${info.loss.toFixed(5)} · ${((now() - t1) / s).toFixed(0)} ms/step`; await sleep(0); } return !S.stop; } });
     }
+    if (S.m !== m) { $('trainOut').textContent = 'Training stopped: another world was picked.'; return; }
     const probe = await fitDrawingProbe(model, m), items = PREDICTOR.heldOut(m, seed + 7, 120), err = await PREDICTOR.predictionError(be, model, m, items, seed + 9);
     await attach(model, S.stop ? null : pixel, probe, `trained here · ${steps} steps`);
     S.trainedSteps = steps;
@@ -206,7 +211,8 @@ function needModel() {
 }
 function needGoal() { if (S.goal) return false; $('planOut').innerHTML = '<span class="gold">Click a floor cell on the map to set the goal first.</span>'; return true; }
 async function go() {
-  if (S.busy || needModel() || needGoal()) return;
+  if (S.busy) { busyNote('planOut'); return; }
+  if (needModel() || needGoal()) return;
   S.busy = true; S.stop = false; S.trail2 = [];
   try {
     const d0 = WORLD.walkDistance(S.m, S.s, S.goal[0], S.goal[1]);
@@ -217,7 +223,8 @@ async function go() {
   } finally { S.busy = false; }
 }
 async function race() {
-  if (S.busy || needModel() || needGoal()) return;
+  if (S.busy) { busyNote('planOut'); return; }
+  if (needModel() || needGoal()) return;
   if (!S.pixel) { $('planOut').innerHTML = 'The pixel baseline is not loaded for this world: train on this world to make one.'; return; }
   S.busy = true; S.stop = false;
   try {
@@ -242,7 +249,8 @@ function reset() { if (S.busy) { S.stop = true; return; } S.s = Int16Array.from(
 
 // ---- W3 on this machine: time both planners, same budget, same backend -------------------------------------------------------
 async function timeBoth() {
-  if (S.busy || needModel()) return;
+  if (S.busy) { busyNote('speedOut'); return; }
+  if (needModel()) return;
   if (!S.pixel) { $('speedOut').innerHTML = 'Needs the pixel baseline: load the trained model, or train on this world.'; return; }
   S.busy = true;
   try {

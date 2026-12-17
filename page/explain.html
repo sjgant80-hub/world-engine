@@ -3,6 +3,9 @@
 
     <details class="honest reveal" id="start"><summary>START HERE · what it is, and how to use it in five steps</summary><div class="in">
       <p><b>What it is.</b> A world model you train in your own browser. It watches an agent act in a grid world, learns how each action changes that world, and then plans by imagining futures in its own latent space, never drawing a frame.</p>
+      <p><b>Latent MPC, in plain words.</b> Model-predictive control: before each move it imagines many possible futures, keeps the one that gets closest to the goal, takes its first step, then looks again and repeats. "Latent" means it imagines in its own 32-number summary of the world instead of drawing pictures, which is why it can imagine thousands of futures a second.</p>
+      <p><b>What you need.</b> A recent desktop browser. With WebGPU (current Chrome or Edge) the heavy maths runs on your graphics chip; without it the same code runs on the processor. The exported planner is one HTML file that opens offline in the same browsers; the bundle runner needs Node 22.</p>
+      <p><b>How long training takes.</b> On a laptop with built-in graphics, one training step took 0.28 s for the world model and 0.14 s for the pixel baseline, so the default 1,500 steps take about 10 minutes. The built-in worlds come trained (3,000 steps), ready to plan at once.</p>
       <p><b>1 · Pick a world, or draw yours.</b> Choose Warehouse, Two rooms or Garden, or pick "My own world": type a map (# wall, . floor, A agent, c light crate, B heavy block) and your own words for the things in it.</p>
       <p><b>2 · Give it a world model.</b> The three built-in worlds have a trained model ready: press "Load the trained model". For your own world press "Train on this world": the loss curve shows it learning, then it scores itself against "nothing changes".</p>
       <p><b>3 · Set a goal and let it plan.</b> Click a floor cell. Press "Plan and go": the gold lines are futures it imagined, the bright one is the plan it chose. Press "Race it against pixel planning" to watch the baseline try the same goal.</p>
@@ -66,7 +69,7 @@
       <p class="out" id="ccOut" aria-live="polite">Your figures, worked out by src/brochure.mjs in this tab.</p>
       <p><b>Security and data protection.</b> Your maps, names and trained weights stay in the tab and in the files you save. The page sets no cookies and calls no server after it loads.</p>
       <p><b>Deployment.</b> Static files: open the page, or host index.html on your own intranet, or hand the exported HTML planner to whoever needs it.</p>
-      <p><b>Support and ownership.</b> Supplied by AI Native Solutions; the code is in the open repository, and you own every model you train.</p>
+      <p><b>Support and ownership.</b> Supplied by AI Native Solutions; the code is in the open repository under the MIT licence (use it, change it, ship it inside your own products), and you own every model you train.</p>
       <p><b>Risks, answered.</b> Your world must fit a grid of up to 10×10 cells with up to four boxes; within that, the sealed numbers above say exactly how well it plans and how fast.</p>
       <p><b>The case for the board.</b> A planning world model the company owns, proven by claims fixed before the test and re-checked in every visitor's browser.</p>
     </div></details>

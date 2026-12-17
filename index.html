@@ -286,6 +286,9 @@ heavy: pallet, drum</textarea>
 
     <details class="honest reveal" id="start"><summary>START HERE · what it is, and how to use it in five steps</summary><div class="in">
       <p><b>What it is.</b> A world model you train in your own browser. It watches an agent act in a grid world, learns how each action changes that world, and then plans by imagining futures in its own latent space, never drawing a frame.</p>
+      <p><b>Latent MPC, in plain words.</b> Model-predictive control: before each move it imagines many possible futures, keeps the one that gets closest to the goal, takes its first step, then looks again and repeats. "Latent" means it imagines in its own 32-number summary of the world instead of drawing pictures, which is why it can imagine thousands of futures a second.</p>
+      <p><b>What you need.</b> A recent desktop browser. With WebGPU (current Chrome or Edge) the heavy maths runs on your graphics chip; without it the same code runs on the processor. The exported planner is one HTML file that opens offline in the same browsers; the bundle runner needs Node 22.</p>
+      <p><b>How long training takes.</b> On a laptop with built-in graphics, one training step took 0.28 s for the world model and 0.14 s for the pixel baseline, so the default 1,500 steps take about 10 minutes. The built-in worlds come trained (3,000 steps), ready to plan at once.</p>
       <p><b>1 · Pick a world, or draw yours.</b> Choose Warehouse, Two rooms or Garden, or pick "My own world": type a map (# wall, . floor, A agent, c light crate, B heavy block) and your own words for the things in it.</p>
       <p><b>2 · Give it a world model.</b> The three built-in worlds have a trained model ready: press "Load the trained model". For your own world press "Train on this world": the loss curve shows it learning, then it scores itself against "nothing changes".</p>
       <p><b>3 · Set a goal and let it plan.</b> Click a floor cell. Press "Plan and go": the gold lines are futures it imagined, the bright one is the plan it chose. Press "Race it against pixel planning" to watch the baseline try the same goal.</p>
@@ -349,7 +352,7 @@ heavy: pallet, drum</textarea>
       <p class="out" id="ccOut" aria-live="polite">Your figures, worked out by src/brochure.mjs in this tab.</p>
       <p><b>Security and data protection.</b> Your maps, names and trained weights stay in the tab and in the files you save. The page sets no cookies and calls no server after it loads.</p>
       <p><b>Deployment.</b> Static files: open the page, or host index.html on your own intranet, or hand the exported HTML planner to whoever needs it.</p>
-      <p><b>Support and ownership.</b> Supplied by AI Native Solutions; the code is in the open repository, and you own every model you train.</p>
+      <p><b>Support and ownership.</b> Supplied by AI Native Solutions; the code is in the open repository under the MIT licence (use it, change it, ship it inside your own products), and you own every model you train.</p>
       <p><b>Risks, answered.</b> Your world must fit a grid of up to 10×10 cells with up to four boxes; within that, the sealed numbers above say exactly how well it plans and how fast.</p>
       <p><b>The case for the board.</b> A planning world model the company owns, proven by claims fixed before the test and re-checked in every visitor's browser.</p>
     </div></details>
@@ -2289,6 +2292,7 @@ function cellAt(ev) {
 
 // ---- the world -----------------------------------------------------------------------------------------------------------
 function setWorld(m, key, note) {
+  if (S.busy) S.stop = true;
   S.m = m; S.worldKey = key; S.s = Int16Array.from(m.start); S.goal = null; S.trail = []; S.trail2 = []; S.futures = [];
   S.model = null; S.pixel = null; S.probe = null; S.roll = null; S.rollPix = null; S.origin = '';
   $('hudModel').textContent = 'none';
@@ -2347,14 +2351,17 @@ async function fitDrawingProbe(model, m) {
   const z = (await PREDICTOR.encode(be, model, X, n)).z;
   return PLANNER.fitProbe(z, T, n, model.k, 1e-2);
 }
+const busyNote = (id) => { $(id).innerHTML = '<span class="gold">Busy: the current step is still running. Press Stop, or wait for it to finish.</span>'; };
 async function loadSealed() {
-  if (S.busy) return;
+  if (S.busy) { busyNote('trainOut'); return; }
   if (S.worldKey === 'own') { $('trainOut').innerHTML = 'Your own world has no trained model yet: press <b>Train on this world</b>.'; return; }
   S.busy = true; $('trainOut').textContent = 'Loading the trained world model…';
   try {
-    const j = await getJSON(`data/models/${S.worldKey}.json`), got = j && PREDICTOR.fromBundle(j);
+    const world = S.m, j = await getJSON(`data/models/${S.worldKey}.json`), got = j && PREDICTOR.fromBundle(j);
+    if (S.m !== world) return;                       // the visitor picked another world while this one loaded
     if (!got) { $('trainOut').innerHTML = 'No trained model on file for this world: press <b>Train on this world</b>.'; return; }
     const pixel = j.pixel ? PREDICTOR.pixelFromJSON(j.pixel) : null, probe = j.probe ? { k: j.probe.k, W: Float32Array.from(j.probe.W) } : await fitDrawingProbe(got.model, S.m);
+    if (S.m !== world) return;
     await attach(got.model, pixel, probe, `trained · ${j.trainedSteps || '?'} steps`);
     S.trainedSteps = j.trainedSteps || 0;
     $('trainOut').innerHTML = `<span class="pass">Loaded.</span> Encoder + action predictor (${j.trainedSteps || '?'} steps${j.seed ? `, seed ${j.seed}` : ''})${pixel ? ' and the pixel baseline' : ''}. Click a goal and press <b>Plan and go</b>.`;
@@ -2375,7 +2382,7 @@ function chart(points) {
   }
 }
 async function train() {
-  if (S.busy) return;
+  if (S.busy) { busyNote('trainOut'); return; }
   S.busy = true; S.stop = false;
   try {
     const be = await engine(), m = S.m, steps = Math.max(100, Math.min(6000, Number($('trainSteps').value) || 1500)), seed = (Date.now() % 100000) + 1;
@@ -2390,6 +2397,7 @@ async function train() {
       const t1 = now();
       await PREDICTOR.train(be, pixel, m, { steps, batch: 32, seed }, { onStep: async (s, info) => { if (s % 10 === 0) { $('trainOut').innerHTML = `pixel baseline · step ${s}/${steps} · frame error ${info.loss.toFixed(5)} · ${((now() - t1) / s).toFixed(0)} ms/step`; await sleep(0); } return !S.stop; } });
     }
+    if (S.m !== m) { $('trainOut').textContent = 'Training stopped: another world was picked.'; return; }
     const probe = await fitDrawingProbe(model, m), items = PREDICTOR.heldOut(m, seed + 7, 120), err = await PREDICTOR.predictionError(be, model, m, items, seed + 9);
     await attach(model, S.stop ? null : pixel, probe, `trained here · ${steps} steps`);
     S.trainedSteps = steps;
@@ -2433,7 +2441,8 @@ function needModel() {
 }
 function needGoal() { if (S.goal) return false; $('planOut').innerHTML = '<span class="gold">Click a floor cell on the map to set the goal first.</span>'; return true; }
 async function go() {
-  if (S.busy || needModel() || needGoal()) return;
+  if (S.busy) { busyNote('planOut'); return; }
+  if (needModel() || needGoal()) return;
   S.busy = true; S.stop = false; S.trail2 = [];
   try {
     const d0 = WORLD.walkDistance(S.m, S.s, S.goal[0], S.goal[1]);
@@ -2444,7 +2453,8 @@ async function go() {
   } finally { S.busy = false; }
 }
 async function race() {
-  if (S.busy || needModel() || needGoal()) return;
+  if (S.busy) { busyNote('planOut'); return; }
+  if (needModel() || needGoal()) return;
   if (!S.pixel) { $('planOut').innerHTML = 'The pixel baseline is not loaded for this world: train on this world to make one.'; return; }
   S.busy = true; S.stop = false;
   try {
@@ -2469,7 +2479,8 @@ function reset() { if (S.busy) { S.stop = true; return; } S.s = Int16Array.from(
 
 // ---- W3 on this machine: time both planners, same budget, same backend -------------------------------------------------------
 async function timeBoth() {
-  if (S.busy || needModel()) return;
+  if (S.busy) { busyNote('speedOut'); return; }
+  if (needModel()) return;
   if (!S.pixel) { $('speedOut').innerHTML = 'Needs the pixel baseline: load the trained model, or train on this world.'; return; }
   S.busy = true;
   try {
