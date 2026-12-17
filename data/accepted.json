@@ -1,0 +1,7 @@
+[
+ {
+  "path": ".github/workflows/gate.yml",
+  "primitive": "git-sha1",
+  "why": "GitHub can pin an Action only by its commit id: git's hash, hardened against collisions, the strongest pin GitHub offers. The pin is one exact commit of the gate, never a moving tag. Move to a content-hash pin when GitHub supports one."
+ }
+]

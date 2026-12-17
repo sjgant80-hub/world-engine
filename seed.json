@@ -1,0 +1,155 @@
+{
+  "genome": "1",
+  "name": "world-engine",
+  "kind": "repo",
+  "purpose": "Build a world model of your own grid world in your browser: it learns how actions change the world, then plans inside its own head (latent MPC on WebGPU); export the model and planner. Claims registered before the run; a failed claim stays on the page.",
+  "lane": {
+    "id": "world-engine-claims",
+    "accepts": "a recorded run: per-seed results for W1, W2, W4 and an in-browser timing receipt for W3",
+    "refuses": "anything that is not a run"
+  },
+  "interface": {
+    "in": "{\"seeds\":[{\"seed\":1,\"w1\":{\"trained\":0.02,\"copy\":0.08,\"random\":1},\"w2\":{\"latent\":{\"success\":25,\"n\":40},\"pixel\":{\"success\":2,\"n\":40}},\"w4\":{\"trained\":{\"r1\":0.1,\"residual\":0.5},\"untrained\":{\"residual\":0.9},\"chance\":0.0033333333333333335}}],\"speed\":{\"latentMs\":5,\"pixelMs\":100,\"backend\":\"webgpu-rollout\",\"plans\":9}}",
+    "out": "verified when every claim passes on the run; unverified when any fails; refused when what is given is not a run"
+  },
+  "judge": {
+    "what": "a run is verified only when every pre-registered claim passes on it",
+    "run": "node genome/judge.mjs",
+    "cases": {
+      "good": {
+        "seeds": [
+          {
+            "seed": 1,
+            "w1": {
+              "trained": 0.02,
+              "copy": 0.08,
+              "random": 1
+            },
+            "w2": {
+              "latent": {
+                "success": 25,
+                "n": 40
+              },
+              "pixel": {
+                "success": 2,
+                "n": 40
+              }
+            },
+            "w4": {
+              "trained": {
+                "r1": 0.1,
+                "residual": 0.5
+              },
+              "untrained": {
+                "residual": 0.9
+              },
+              "chance": 0.0033333333333333335
+            }
+          }
+        ],
+        "speed": {
+          "latentMs": 5,
+          "pixelMs": 100,
+          "backend": "webgpu-rollout",
+          "plans": 9
+        }
+      },
+      "bad": {
+        "seeds": [
+          {
+            "seed": 1,
+            "w1": {
+              "trained": 0.02,
+              "copy": 0.08,
+              "random": 1
+            },
+            "w2": {
+              "latent": {
+                "success": 5,
+                "n": 40
+              },
+              "pixel": {
+                "success": 5,
+                "n": 40
+              }
+            },
+            "w4": {
+              "trained": {
+                "r1": 0.1,
+                "residual": 0.5
+              },
+              "untrained": {
+                "residual": 0.9
+              },
+              "chance": 0.0033333333333333335
+            }
+          }
+        ],
+        "speed": {
+          "latentMs": 5,
+          "pixelMs": 100,
+          "backend": "webgpu-rollout",
+          "plans": 9
+        }
+      }
+    }
+  },
+  "boundary": {
+    "run": "node genome/lane.mjs",
+    "inLane": {
+      "seeds": [
+        {
+          "seed": 1,
+          "w1": {
+            "trained": 0.02,
+            "copy": 0.08,
+            "random": 1
+          },
+          "w2": {
+            "latent": {
+              "success": 25,
+              "n": 40
+            },
+            "pixel": {
+              "success": 2,
+              "n": 40
+            }
+          },
+          "w4": {
+            "trained": {
+              "r1": 0.1,
+              "residual": 0.5
+            },
+            "untrained": {
+              "residual": 0.9
+            },
+            "chance": 0.0033333333333333335
+          }
+        }
+      ],
+      "speed": {
+        "latentMs": 5,
+        "pixelMs": 100,
+        "backend": "webgpu-rollout",
+        "plans": 9
+      }
+    },
+    "outOfLane": {
+      "topping": "cheese"
+    },
+    "escalate": "kar"
+  },
+  "health": {
+    "run": "node genome/health.mjs"
+  },
+  "tombstone": {
+    "apply": "node genome/tombstone.mjs apply",
+    "restore": "node genome/tombstone.mjs restore"
+  },
+  "provenance": {
+    "repo": "sjgant80-hub/world-engine",
+    "by": "Kar, for Simon Gant",
+    "born": "2026-12-17",
+    "grownFrom": "sjgant80-hub/house-standard"
+  }
+}

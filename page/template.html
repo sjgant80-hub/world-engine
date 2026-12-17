@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>World Engine</title>
+<meta name="description" content="Build a world model of your own grid world in your browser: it learns how actions change the world, then plans inside its own head (latent model-predictive control on WebGPU). Export the trained model and planner and run them offline.">
+<meta name="theme-color" content="#02070c">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+/*HOUSE_CSS*/
+.we{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:22px;align-items:start;text-align:left}
+@media (max-width:860px){.we{grid-template-columns:1fr}}
+.we-stage{position:relative}
+.we-stage canvas{width:100%;height:auto;aspect-ratio:1/1;display:block;border-radius:14px;border:1px solid rgba(73,232,200,.25);background:#02070c;cursor:crosshair;touch-action:manipulation}
+.we-hud{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;font-family:'JetBrains Mono',monospace;font-size:12px}
+.we-hud span{padding:4px 9px;border:1px solid rgba(73,232,200,.25);border-radius:999px;color:#bfe9df}
+.we-hud b{color:#49e8c8;font-weight:600}
+.we-side h3{margin:0 0 6px;font-size:15px}
+.we-step{border-top:1px solid rgba(255,255,255,.08);padding:12px 0}
+.we-step:first-child{border-top:0;padding-top:0}
+.we-step .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+.we-side select,.we-side input[type=number],.we-side textarea{background:#06121b;color:#e6f4f1;border:1px solid rgba(73,232,200,.3);border-radius:8px;padding:6px 8px;font:13px 'JetBrains Mono',monospace}
+.we-side textarea{width:100%;min-height:150px;resize:vertical}
+.we-side .btn{padding:7px 12px;font-size:13px}
+.we-pad{display:grid;grid-template-columns:repeat(3,44px);gap:4px}
+.we-pad .btn{padding:6px 0;justify-content:center}
+.we-out{font:12px/1.5 'JetBrains Mono',monospace;color:#bfe9df;margin:6px 0 0;min-height:18px}
+.we-out .pass{color:#49e8c8}.we-out .bad{color:#ff6b6b}.we-out .gold{color:#ffcf6a}
+#lossChart{width:100%;height:90px;display:block;margin-top:6px;border-radius:8px;background:#030d14}
+.we-own{display:none}.we-own.on{display:block}
+.mut{color:#9fb9b3;font-size:12px}
+.legend{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:#9fb9b3;margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.diagram{width:100%;height:auto;margin:10px 0}
+table.t{border-collapse:collapse;width:100%;font-size:13px}table.t td,table.t th{border-bottom:1px solid rgba(255,255,255,.08);padding:6px 8px;text-align:left}
+</style>
+</head>
+<body>
+<header class="hero" id="top">
+  <canvas id="crystal" role="img" aria-label="A crystal of 32 faces. Each lit face is one of this build's claims: cyan when it passed, red when it failed, gold while it is still being sealed."></canvas>
+  <div class="hero-shade"></div>
+  <div class="wrap">
+    <p class="eyebrow">AI Native Solutions · World Engine</p>
+    <h1>An AI that <em>imagines</em> what happens next.</h1>
+    <p class="sub">Give it your world. It learns how actions change that world, then plans inside its own head, in your browser. Nothing leaves the tab.</p>
+    <div class="cta"><a class="btn primary" href="#glass">Run it now →</a><a class="btn ghost" href="#result">The sealed result</a></div>
+  </div>
+  <p class="facet" id="facet" aria-live="polite">Sealing now.</p>
+</header>
+
+<section class="pad proof" id="glass">
+  <div class="wrap">
+    <div class="glass reveal" id="app">
+      <div class="we">
+        <div class="we-stage">
+          <canvas id="world" width="560" height="560" aria-label="The grid world. Click a floor cell to set the goal."></canvas>
+          <div class="we-hud" aria-live="polite"><span>engine <b id="hudBackend">starting</b></span><span>model <b id="hudModel">none</b></span><span>last plan <b id="hudPlan">–</b></span><span>futures imagined <b id="hudFutures">0</b></span></div>
+          <div class="legend"><span><i style="background:#49e8c8"></i>agent</span><span><i style="background:#f9cc33"></i>light crate (slides)</span><span><i style="background:#c0472f"></i>heavy block (needs a run-up)</span><span><i style="background:#ffcf6a;border-radius:50%"></i>goal</span><span><i style="background:rgba(255,207,106,.5)"></i>futures it imagined</span></div>
+        </div>
+        <div class="we-side">
+          <div class="we-step">
+            <h3>1 · Your world</h3>
+            <div class="row"><label for="worldPick" class="mut">World</label><select id="worldPick"><option value="warehouse">Warehouse</option><option value="rooms">Two rooms</option><option value="garden">Garden</option><option value="own">My own world…</option></select></div>
+            <div class="we-own" id="ownBox">
+              <label for="mapText" class="mut">Map: # wall · . floor · A agent · c light crate · B heavy block (4 to 10 cells a side)</label>
+              <textarea id="mapText" spellcheck="false">########
+#A..#..#
+#.c....#
+#...B..#
+#.##.###
+#....c.#
+#......#
+########</textarea>
+              <label for="namesText" class="mut">Your words for the things in it (used in the text view)</label>
+              <textarea id="namesText" spellcheck="false" style="min-height:70px">agent: forklift, loader
+light: carton, parcel
+heavy: pallet, drum</textarea>
+              <div class="row"><button id="useMap" class="btn primary" type="button">Use my world</button><label class="btn ghost" for="mapFile">Load a map file</label><input id="mapFile" type="file" accept=".txt,.map,text/plain" hidden></div>
+            </div>
+            <p class="we-out" id="worldOut" aria-live="polite">Pick a world, or draw your own.</p>
+          </div>
+          <div class="we-step">
+            <h3>2 · Its world model</h3>
+            <div class="row"><button id="loadSealed" class="btn primary" type="button">Load the trained model</button><button id="trainBtn" class="btn ghost" type="button">Train on this world</button><label for="trainSteps" class="mut">steps</label><input id="trainSteps" type="number" min="100" max="6000" step="100" value="1500" style="width:80px"><button id="stopBtn" class="btn ghost" type="button">Stop</button></div>
+            <canvas id="lossChart" width="420" height="90" aria-label="Training loss"></canvas>
+            <p class="we-out" id="trainOut" aria-live="polite">Load the model trained on this world, or train a fresh one here.</p>
+          </div>
+          <div class="we-step">
+            <h3>3 · Let it plan</h3>
+            <p class="mut" style="margin:0">Click a floor cell to set the goal, then:</p>
+            <div class="row"><button id="goBtn" class="btn primary" type="button">Plan and go</button><button id="raceBtn" class="btn ghost" type="button">Race it against pixel planning</button><button id="resetBtn" class="btn ghost" type="button">Reset the world</button></div>
+            <div class="row"><div class="we-pad" role="group" aria-label="Drive the agent yourself"><span></span><button id="mvN" class="btn ghost" type="button" aria-label="north">↑</button><span></span><button id="mvW" class="btn ghost" type="button" aria-label="west">←</button><button id="mvS" class="btn ghost" type="button" aria-label="south">↓</button><button id="mvE" class="btn ghost" type="button" aria-label="east">→</button></div><button id="mvGrab" class="btn ghost" type="button">Grab</button><button id="mvDrop" class="btn ghost" type="button">Drop</button></div>
+            <p class="we-out" id="planOut" aria-live="polite">Drive it yourself with the pad or the arrow keys, or set a goal and let it plan.</p>
+          </div>
+          <div class="we-step">
+            <h3>4 · Take it with you</h3>
+            <div class="row"><button id="exportBundle" class="btn primary" type="button">Export the world model</button><button id="exportRunner" class="btn ghost" type="button">Export an offline planner</button><label class="btn ghost" for="bundleFile">Load a bundle</label><input id="bundleFile" type="file" accept=".json,application/json" hidden></div>
+            <div class="row"><button id="speedBtn" class="btn ghost" type="button">Time both planners here</button><button id="exportSpeed" class="btn ghost" type="button">Save the timing receipt</button></div>
+            <p class="we-out" id="speedOut" aria-live="polite">The bundle is the trained encoder, predictor, pixel baseline and planner settings as one JSON file.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="pad" id="result">
+  <div class="wrap">
+    <p class="kline reveal">The sealed result</p>
+    <h2 class="claim reveal">Three seeds, a world it was never tuned on. <b>Every number re-derived here.</b></h2>
+    <div class="stats" id="receipts">Sealing now.</div>
+  </div>
+</section>
+
+<section class="pad alt" id="claims">
+  <div class="wrap">
+    <p class="kline reveal">The claims, written down first</p>
+    <h2 class="claim reveal">The pass marks were fixed <b>before the run.</b></h2>
+    <div class="stack reveal" id="claimStack">Sealing now.</div>
+    <div class="row" style="margin-top:14px"><button id="rejudge" class="btn ghost" type="button">Judge the run again in this tab</button></div>
+    <p class="out" id="rejudgeOut" aria-live="polite">Your browser re-reads the recorded run and rules on every claim with the same gated code.</p>
+  </div>
+</section>
+
+<section class="pad" id="explain">
+  <div class="wrap">
+    /*EXPLAIN*/
+  </div>
+</section>
+
+<footer>
+  <div class="wrap frow">
+    <div><div class="brand">World Engine</div><div class="fnote">Built by Kar · MIT licence (holder Simon Gant) · supplied by <a href="https://www.ai-nativesolutions.com">AI Native Solutions</a> · <a href="https://github.com/sjgant80-hub/world-engine">the code</a><br>Powered by the Konomi architecture, created by Thomas Frumkin.<br>DSI (Distributed Synthetic Intelligence) and GEP by Gary W. Floyd, Lumiea Systems Research Division — ThunderStruck Service LLC.</div></div>
+    <div class="taglist"><span>›</span> A world model you own.<br><span>›</span> Plans in its head, on your machine.</div>
+  </div>
+</footer>
+<script type="application/json" id="runner-src">/*RUNNER*/</script>
+<script type="module">
+/*KERNELS*/
+
+/*APP*/
+</script>
+</body>
+</html>

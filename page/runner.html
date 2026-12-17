@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World Engine · offline planner</title>
+<style>
+body{margin:0;background:#02070c;color:#e6f4f1;font:14px/1.5 system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:18px}
+canvas{width:min(92vw,520px);height:auto;aspect-ratio:1/1;border:1px solid #1d3a40;border-radius:12px;cursor:crosshair}
+button{background:#49e8c8;color:#021310;border:0;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer;margin:4px}
+p{max-width:520px;text-align:center}
+small{color:#8fb3ab}
+</style>
+</head>
+<body>
+<h1 style="font-size:20px">Offline planner</h1>
+<p id="info">Click a floor cell to set the goal, then press Plan and go. Everything runs on this machine.</p>
+<canvas id="world" width="520" height="520"></canvas>
+<div><button id="go" type="button">Plan and go</button><button id="reset" type="button">Reset</button></div>
+<p id="out"></p>
+<small>Exported from World Engine. Powered by the Konomi architecture, created by Thomas Frumkin. DSI (Distributed Synthetic Intelligence) and GEP by Gary W. Floyd, Lumiea Systems Research Division — ThunderStruck Service LLC.</small>
+<script type="application/json" id="bundle">__BUNDLE__</script>
+<script type="module">
+/*KERNELS*/
+const $ = (id) => document.getElementById(id);
+const B = JSON.parse($('bundle').textContent), got = PREDICTOR.fromBundle(B), m = got.world, model = got.model, be = NN.cpuBackend;
+const probe = B.probe ? { k: B.probe.k, W: Float32Array.from(B.probe.W) } : null, PLAN = { ...PLANNER.PLAN, ...(B.planner || {}) };
+let s = Int16Array.from(m.start), goal = null, trail = [], busy = false;
+function draw() {
+  const cv = $('world'), g = cv.getContext('2d'), cell = cv.width / Math.max(m.W, m.H), c = (v) => (v + 0.5) * cell;
+  g.fillStyle = '#02070c'; g.fillRect(0, 0, cv.width, cv.height);
+  for (let y = 0; y < m.H; y++) for (let x = 0; x < m.W; x++) { g.fillStyle = m.walls[y * m.W + x] ? '#5a6470' : '#0b1a24'; g.fillRect(x * cell + 1, y * cell + 1, cell - 2, cell - 2); }
+  if (trail.length > 1) { g.strokeStyle = 'rgba(73,232,200,.6)'; g.lineWidth = 4; g.beginPath(); trail.forEach(([x, y], i) => (i ? g.lineTo(c(x), c(y)) : g.moveTo(c(x), c(y)))); g.stroke(); }
+  if (goal) { g.strokeStyle = '#ffcf6a'; g.lineWidth = 3; g.beginPath(); g.arc(c(goal[0]), c(goal[1]), cell * 0.36, 0, 7); g.stroke(); }
+  for (let b = 0; b < m.mass.length; b++) { const x = s[4 + 2 * b], y = s[5 + 2 * b]; if (x < 0) continue; g.fillStyle = m.mass[b] >= 2 ? '#c0472f' : '#f9cc33'; g.fillRect(x * cell + cell * 0.18, y * cell + cell * 0.18, cell * 0.64, cell * 0.64); }
+  g.fillStyle = '#49e8c8'; g.beginPath(); g.arc(c(s[0]), c(s[1]), cell * 0.3, 0, 7); g.fill();
+}
+$('world').addEventListener('click', (e) => { if (busy) return; const r = e.target.getBoundingClientRect(), cell = r.width / Math.max(m.W, m.H), x = Math.floor((e.clientX - r.left) / cell), y = Math.floor((e.clientY - r.top) / cell); if (x < m.W && y < m.H && !m.walls[y * m.W + x]) { goal = [x, y]; trail = []; draw(); } });
+$('reset').addEventListener('click', () => { if (busy) return; s = Int16Array.from(m.start); trail = []; draw(); });
+$('go').addEventListener('click', async () => {
+  if (busy || !goal) { $('out').textContent = 'Set a goal first.'; return; }
+  busy = true; const rng = KERNEL.mulberry32(Date.now() % 9973 + 1), look = WORLD.makeLook(rng), g = WORLD.goalState(s, goal[0], goal[1]); trail = [[s[0], s[1]]];
+  for (let t = 0; t < 30 && !(s[0] === goal[0] && s[1] === goal[1]); t++) {
+    const v = await PLANNER.views(be, model, m, s, g, rng, look), t0 = performance.now(), r = await PLANNER.plan(be, model, v.start, v.goal, { ...PLAN, rng });
+    s = WORLD.step(m, s, r.seq[0]); trail.push([s[0], s[1]]); draw();
+    $('out').textContent = `step ${t + 1} · ${(performance.now() - t0).toFixed(0)} ms to plan · ${PLAN.N * PLAN.iters} futures imagined`;
+    await new Promise((res) => setTimeout(res, 60));
+  }
+  $('out').textContent = s[0] === goal[0] && s[1] === goal[1] ? `Reached the goal in ${trail.length - 1} steps.` : 'Did not reach the goal in 30 steps.';
+  busy = false;
+});
+draw();
+</script>
+</body>
+</html>

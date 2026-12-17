@@ -1,0 +1,19 @@
+{
+ "v": "world-engine-seal/1",
+ "note": "every file that can change a result, frozen before the sealed run",
+ "files": {
+  "src/align.mjs": "554192c0c9293cb79e407d1a6c0d43caf43d0f24e93822f0f1dfe3a342e0ed46",
+  "src/brochure.mjs": "29599f09d3f32029f2120cc9dd55e05705314253b15de6ce8d9afa252978828a",
+  "src/claims.mjs": "2f09d73f21527a643ec472ca253511366b269bbb98154eb916a358c53a586ba0",
+  "src/jepa.mjs": "997b278f6f51775b6928b8aafffd1d599a8c32d2cbbf7e05ac6211625723e385",
+  "src/kernel.mjs": "6efe352716e1e150d3f25d16f3beb3f6e5f482f941e49290a3a47adea76d2775",
+  "src/nn.mjs": "918c87c899932c5105f7553e99abb491f137416dc5fc537603b4fbf7565c041a",
+  "src/planner.mjs": "fe116cc61cde91bce2960509766dc52e073e883ad4e71f433d99d13d0015b7af",
+  "src/predictor.mjs": "9480671d3875d0bd3cc3b2f08d7c3db59e40794ba995bab3f729d0c7dd3c636a",
+  "src/world.mjs": "2c451268ee3a47e41d326d78a1e21e9d8bb55ed418b9c2ddbce76f64c7f6c06a",
+  "CLAIMS.md": "95048699991e1ed403ba06a777340e293ae9b29f0b6d7a8c77c3f812bb5e7017",
+  "data/sealed-config.json": "ce1f940b5cb662c945c0182508d5b8cfb628d20084af80e1c64d83a6a5efdbfd",
+  "scripts/sealed-run.mjs": "a5e271ba518d9f569f8acb425bad4bc5d4ad11cb0e5085829d1cf3c37e4a601f",
+  "scripts/cpu-fast.mjs": "f181a9bb993eafb9ce3e29fe1c2eebda8879a8ec04802060d41110400da765c7"
+ }
+}

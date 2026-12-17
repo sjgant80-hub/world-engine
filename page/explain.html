@@ -1,0 +1,84 @@
+<p class="kline reveal">Read on, one click at a time</p>
+    <h2 class="claim reveal">What it is, how to use it, <b>how it works.</b></h2>
+
+    <details class="honest reveal" id="start"><summary>START HERE · what it is, and how to use it in five steps</summary><div class="in">
+      <p><b>What it is.</b> A world model you train in your own browser. It watches an agent act in a grid world, learns how each action changes that world, and then plans by imagining futures in its own latent space, never drawing a frame.</p>
+      <p><b>1 · Pick a world, or draw yours.</b> Choose Warehouse, Two rooms or Garden, or pick "My own world": type a map (# wall, . floor, A agent, c light crate, B heavy block) and your own words for the things in it.</p>
+      <p><b>2 · Give it a world model.</b> The three built-in worlds have a trained model ready: press "Load the trained model". For your own world press "Train on this world": the loss curve shows it learning, then it scores itself against "nothing changes".</p>
+      <p><b>3 · Set a goal and let it plan.</b> Click a floor cell. Press "Plan and go": the gold lines are futures it imagined, the bright one is the plan it chose. Press "Race it against pixel planning" to watch the baseline try the same goal.</p>
+      <p><b>4 · Drive it yourself.</b> The arrow pad (or your arrow keys, G to grab, D to drop) moves the agent by the real physics, so you can see what the model had to learn.</p>
+      <p><b>5 · Take it with you.</b> "Export the world model" saves one JSON bundle; "Export an offline planner" saves a single HTML file with your model inside that plans on any machine with no network.</p>
+    </div></details>
+
+    <details class="honest reveal" id="how"><summary>HOW IT WORKS · the world, the model, the planner, step by step</summary><div class="in">
+      <svg class="diagram" viewBox="0 0 760 210" role="img" aria-label="Observation to encoder to latent; latent and action to predictor to next latent, repeated; cost against the goal latent; the Cross-Entropy Method refits and the first action is taken.">
+        <g font-family="JetBrains Mono, monospace" font-size="12" fill="#e6f4f1">
+          <rect x="8" y="20" width="110" height="46" rx="8" fill="#06121b" stroke="#49e8c8"/><text x="22" y="40">camera frame</text><text x="22" y="56">16×16 RGB</text>
+          <rect x="150" y="20" width="110" height="46" rx="8" fill="#06121b" stroke="#49e8c8"/><text x="164" y="40">encoder E</text><text x="164" y="56">cells → z (32)</text>
+          <rect x="292" y="20" width="130" height="46" rx="8" fill="#06121b" stroke="#ffcf6a"/><text x="304" y="40">predictor P</text><text x="304" y="56">z, action → ẑ</text>
+          <rect x="454" y="20" width="130" height="46" rx="8" fill="#06121b" stroke="#ffcf6a"/><text x="466" y="40">P again … ×H</text><text x="466" y="56">imagined future</text>
+          <rect x="616" y="20" width="136" height="46" rx="8" fill="#06121b" stroke="#ff6b6b"/><text x="628" y="40">cost: nearest</text><text x="628" y="56">approach to goal z</text>
+          <rect x="292" y="130" width="292" height="50" rx="8" fill="#06121b" stroke="#49e8c8"/><text x="306" y="152">Cross-Entropy Method: sample 256 action</text><text x="306" y="168">sequences, keep the best 24, refit, ×3</text>
+          <text x="18" y="160">take the first action,</text><text x="18" y="176">look again, plan again</text>
+        </g>
+        <g stroke="#49e8c8" stroke-width="2" fill="none"><path d="M118 43h30M260 43h30M422 43h30M584 43h30"/><path d="M684 66v88h-98"/><path d="M292 155h-110"/></g>
+      </svg>
+      <p><b>The world.</b> An agent on a grid of walls, light crates and heavy blocks. A pushed crate slides until it hits something. A heavy block moves one cell, and only if the agent was already moving that way (a run-up). The agent can grab a crate beside it and drop it again.</p>
+      <p><b>Two views of every moment.</b> Each state is rendered as a 16×16 image with its own lighting, colour drift and sensor noise, and as a sentence in your words. The same state, seen twice, is a pair of good views.</p>
+      <p><b>The encoder</b> reads the frame cell by cell through one shared cell embedding, then a small network, and gives 32 numbers, z. It is trained with LeJEPA: two views of one state must land together, and SIGReg keeps the whole cloud of z shaped like a round Gaussian so nothing collapses.</p>
+      <p><b>The predictor</b> takes z and an action and gives ẑ, its guess at the next state's z. Its guess is one more view of the next state, held to that state's real views by the same invariance term. Two steps are chained in training, because the planner chains them.</p>
+      <p><b>Learning from experience as it arrives.</b> Each training batch holds stretches of experience from a few rooms, with the agent in many places in each. Within a room the agent is what changes, so the encoder has to see it.</p>
+      <p><b>Slowness.</b> One step of the world is a short distance in z. With SIGReg spreading the space, distance in z comes to track how many steps apart two states are, which is what a planner needs to steer.</p>
+      <p><b>The planner</b> samples 256 action sequences 8 steps long, rolls every one forward inside the predictor, scores each by how close its imagined future comes to the goal's z, and refits on the best 24. Three rounds, then it takes the first action and plans again.</p>
+      <p><b>The baseline</b> is the same planner over a pixel world model that predicts whole next frames. It must imagine 768 numbers per step where the latent planner imagines 32.</p>
+      <p><b>On the GPU.</b> All futures of one planning round run in ONE WebGPU dispatch, one workgroup per future, the same kernel for both planners. Before the page uses it, it checks it against the gated CPU kernel on a sample batch.</p>
+    </div></details>
+
+    <details class="honest reveal" id="blueprint"><summary>THE BLUEPRINT · organ by organ, and who it builds on</summary><div class="in">
+      <p><b>src/world.mjs</b> — the dynamic world: physics, the image and text views with their nuisance, your map and your words, goals and shortest walks.</p>
+      <p><b>src/nn.mjs, src/jepa.mjs, src/kernel.mjs</b> — forked byte for byte from platonic-stitch: hand-written backprop over one gemm, AdamW, LeJEPA with SIGReg, the rotation maths. Their mutation records carry over with them.</p>
+      <p><b>src/predictor.mjs</b> — the cell encoder, the action-conditioned predictor, the pixel baseline, training, held-out scoring, and the bundle format.</p>
+      <p><b>src/planner.mjs</b> — the Cross-Entropy Method, batched rollouts, the MPC loop, and the drawing probe that turns an imagined z back into a cell on the map (drawing only: the planner never reads it).</p>
+      <p><b>src/claims.mjs</b> — the four claims, each worked out from the recorded run, re-run in your tab by "Judge the run again".</p>
+      <p><b>page/rollout-gpu.js, page/gpu.js</b> — the WebGPU rollout kernel and matrix multiply. The page inlines every kernel into one file that works offline.</p>
+      <p>Powered by the Konomi architecture, created by Thomas Frumkin.</p>
+      <p>DSI (Distributed Synthetic Intelligence) and GEP by Gary W. Floyd, Lumiea Systems Research Division — ThunderStruck Service LLC.</p>
+      <p>The research it builds on: Balestriero and LeCun's LeJEPA objective and their Platonic Representation work (arXiv 2610.39302), as built in <a href="https://sjgant80-hub.github.io/platonic-stitch/">platonic-stitch</a>, and LeCun's proposal of a world model that plans in its own latent space.</p>
+    </div></details>
+
+    <details class="honest reveal" id="paper"><summary>THE WHITE PAPER · planning in a latent space you trained yourself</summary><div class="in">
+      <p><b>The question.</b> Can a small world model, trained from scratch in a browser tab on a stranger's own world, plan better and faster in its own latent space than a planner that imagines in pixels?</p>
+      <p><b>The design.</b> An encoder and an action-conditioned predictor trained with LeJEPA and SIGReg on two-view transitions, with a slowness term and room-grouped batches; latent MPC by the Cross-Entropy Method; a pixel world model of the same form as the baseline, with the same planner, budget and goals.</p>
+      <p><b>What it found while it was built.</b> Trained on random rooms, the image encoder identified every state perfectly yet ignored the agent: box layouts alone spread the batch, so the predictor learned "nothing changes" and planning failed. Grouping experience by room made the agent the thing that varies; the predictor then beat "nothing changes" and planning began to reach goals.</p>
+      <p><b>The sealed test.</b> Claims written first, kernels sealed by hash, three model seeds, a map the build was never tuned on, fresh episodes. The numbers above are that run; failures stay on the page.</p>
+      <p><b>Alignment survives dynamics.</b> A text world model is trained on the same transitions, separately. One orthogonal rotation, fitted on 300 paired states, then carries text embeddings into the image model's space; W4 tests that exact-state retrieval through it holds.</p>
+    </div></details>
+
+    <details class="honest reveal" id="brochure"><summary>FOR YOUR BUSINESS · the brochure: roles, costs, security, roll-out, risks</summary><div class="in">
+      <p><b>What it does for you.</b> Your team describes its own environment (a warehouse floor, a game level, a test rig) as a map, trains a world model of it on its own laptops, and gets a planner that reaches goals around obstacles. The model and the planner are files you own.</p>
+      <p><b>CEO.</b> A planning AI your company owns outright, built from your own layouts, with no vendor in the loop and nothing to renew.</p>
+      <p><b>CFO.</b> Planning runs on machines you already have. Put your own figures in the calculator below: it shows what moving rollouts off a rented service takes off the bill.</p>
+      <p><b>COO.</b> Map in, plan out, in minutes; the offline planner runs on the floor PC, with no network.</p>
+      <p><b>CTO and CISO.</b> Nothing leaves the browser tab: no upload, no telemetry, no account. The code is MIT-licensed and readable; every kernel is mutation-gated and the page re-runs its own claims.</p>
+      <p><b>Engineering teams.</b> A JSON bundle with documented weights, a Node runner (scripts/run-bundle.mjs) and a single-file HTML planner to drop into tools and tests.</p>
+      <div class="row"><label for="ccSpend">your monthly planning / simulation cloud spend</label><input id="ccSpend" type="number" min="0" step="100" value="2000" style="width:110px"><label for="ccShare">% of it that is rollouts</label><input id="ccShare" type="number" min="0" max="100" value="40" style="width:70px"><label for="ccSeats">engineers</label><input id="ccSeats" type="number" min="1" value="5" style="width:70px"><button id="ccRun" class="btn ghost" type="button">Work it out</button></div>
+      <p class="out" id="ccOut" aria-live="polite">Your figures, worked out by src/brochure.mjs in this tab.</p>
+      <p><b>Security and data protection.</b> Your maps, names and trained weights stay in the tab and in the files you save. The page sets no cookies and calls no server after it loads.</p>
+      <p><b>Deployment.</b> Static files: open the page, or host index.html on your own intranet, or hand the exported HTML planner to whoever needs it.</p>
+      <p><b>Support and ownership.</b> Supplied by AI Native Solutions; the code is in the open repository, and you own every model you train.</p>
+      <p><b>Risks, answered.</b> Your world must fit a grid of up to 10×10 cells with up to four boxes; within that, the sealed numbers above say exactly how well it plans and how fast.</p>
+      <p><b>The case for the board.</b> A planning world model the company owns, proven by claims fixed before the test and re-checked in every visitor's browser.</p>
+    </div></details>
+
+    <details class="honest reveal" id="sealed"><summary>THE SEALED RUN · protocol and every seed</summary><div class="in">
+      <p><b>Order of work.</b> CLAIMS.md and src/claims.mjs written; every kernel and the claims hashed into SEAL.json; then the run, on a map the build was never tuned on, with model seeds and data seeds never used while building.</p>
+      <p><b>Per seed:</b> an image world model, a text world model and a pixel world model, each trained from scratch on that seed's experience; held-out transitions for W1; the same planning episodes for latent and pixel MPC for W2; 300 + 300 held-out states for W4. W3 is timed in a browser and saved as data/speed.json.</p>
+      <div id="sealedTable">Sealing now.</div>
+    </div></details>
+
+    <details class="honest reveal" id="limits"><summary>WHAT IT DOES NOT CLAIM</summary><div class="in">
+      <p><b>Grid worlds.</b> Worlds are grids of 4 to 10 cells a side with up to four boxes, seen as 2×2-pixel cells.</p>
+      <p><b>One sealed map.</b> The sealed numbers are for one map and three seeds; your own world gets its own numbers when you train it here.</p>
+      <p><b>Small models.</b> The encoder and predictor are small multilayer networks trained in minutes, sized to train in a browser tab.</p>
+      <p><b>The probe draws.</b> The gold lines come from a linear read-out of z, fitted only to draw; the planner never sees it.</p>
+    </div></details>

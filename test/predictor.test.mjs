@@ -1,0 +1,212 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as P from '../src/predictor.mjs';
+import * as W from '../src/world.mjs';
+import { cpuBackend as be, makeMLP, mlpForward } from '../src/nn.mjs';
+import { mulberry32 } from '../src/kernel.mjs';
+
+const m = W.parseMap('######\n#Ac..#\n#....#\n#B...#\n#....#\n######');
+const TINY = { hidden: 12, feat: 8, projHidden: 8, k: 4, embDim: 3, predHidden: 6, pixHidden: 5, patchDim: 2, group: 2 };
+const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol * Math.max(1, Math.abs(a), Math.abs(b)), `${msg || ''} ${a} vs ${b}`);
+
+test('standardize: zero mean, unit spread; a flat frame stays finite', () => {
+  const x = P.standardize(Float32Array.from([1, 2, 3, 4]));
+  near(x.reduce((a, v) => a + v, 0), 0, 1e-6); near(x.reduce((a, v) => a + v * v, 0) / 4, 1, 1e-6); near(x[3], 1.3416407, 1e-6);
+  assert.deepEqual(Array.from(P.standardize(Float32Array.from([2, 2]))), [0, 0]);
+});
+
+test('patchify: row-major pixels to cell-major rows of 2×2×RGB, nothing lost', () => {
+  const px = Float32Array.from({ length: 4 * 4 * 3 }, (_, i) => i), out = P.patchify(px, 2, 2);
+  assert.equal(out.length, px.length); assert.deepEqual([...out].sort((a, b) => a - b), [...px]);
+  assert.deepEqual(Array.from(out.slice(0, 12)), [0, 1, 2, 3, 4, 5, 12, 13, 14, 15, 16, 17]);
+  assert.deepEqual(Array.from(out.slice(12, 24)), [6, 7, 8, 9, 10, 11, 18, 19, 20, 21, 22, 23]);
+  assert.deepEqual(Array.from(out.slice(24, 27)), [24, 25, 26]);
+});
+
+test('models: the image model reads cells, the text model tokens, the pixel model whole frames', () => {
+  const im = P.newWorldModel(m, 'image', 1, TINY), tx = P.newWorldModel(m, 'text', 1, TINY), px = P.newPixelModel(m, 1, TINY), flat = P.newWorldModel(m, 'image', 1, { ...TINY, patch: false, standardize: false });
+  assert.equal(im.enc.spec.kind, 'patch'); assert.equal(im.enc.C, 36); assert.equal(im.enc.cellDim, 12); assert.equal(im.std, true); assert.equal(im.group, 2); assert.equal(im.vocab, null);
+  assert.deepEqual([im.pred.layers[0].nIn, ...im.pred.layers.map((L) => L.nOut)], [4 + 6, 6, 6, 4]);
+  assert.equal(tx.enc.spec.kind, 'text'); assert.equal(tx.std, false); assert.deepEqual(tx.vocab, W.vocabOf(m)); assert.equal(tx.enc.spec.seqLen, W.MAX_LEN);
+  assert.equal(px.D, 6 * 6 * 12); assert.deepEqual([px.pred.layers[0].nIn, ...px.pred.layers.map((L) => L.nOut)], [432 + 6, 5, 432]);
+  assert.equal(flat.enc.spec.kind, 'image'); assert.equal(flat.std, false);
+  const d = P.newWorldModel(m, 'image', 1);
+  assert.deepEqual([d.enc.spec.hidden, d.enc.spec.feat, d.enc.spec.k, d.enc.spec.patchDim, d.group], [256, 64, 32, 8, 8]);
+  assert.equal(P.encParams(im.enc).length, 10); assert.equal(P.encParams(flat.enc).length, 8);
+  assert.equal(P.mlpParams(im.pred).length, 6);
+  const a = P.encParams(P.buildEncoder(im.enc.spec, 7)), b = P.encParams(P.buildEncoder(im.enc.spec, 7)), c = P.encParams(P.buildEncoder(im.enc.spec, 8));
+  assert.deepEqual(Array.from(a[0].w), Array.from(b[0].w)); assert.notDeepEqual(Array.from(a[0].w), Array.from(c[0].w));
+});
+
+test('predict: ẑ = z + P([z, onehot(a)]); its backward matches finite differences', async () => {
+  const mlp = makeMLP(mulberry32(3), [4 + 6, 5, 4], false), Z = Float32Array.from({ length: 8 }, (_, i) => Math.sin(i + 1)), acts = Int32Array.from([2, 5]);
+  const X = P.withActions(Z, acts, 2, 4);
+  assert.deepEqual(Array.from(X.slice(0, 10)), [...Array.from(Z.slice(0, 4)), 0, 0, 1, 0, 0, 0]);
+  assert.deepEqual(Array.from(X.slice(14, 20)), [0, 0, 0, 0, 0, 1]);
+  assert.deepEqual(Array.from(P.withActions(Z, Int32Array.from([9, -1]), 2, 4).slice(4, 10)), [0, 0, 0, 0, 0, 0], 'an unknown action is no action');
+  const f = await mlpForward(be, mlp, X, 2), r = await P.predict(be, mlp, Z, acts, 2, 4);
+  for (let i = 0; i < 8; i++) near(r.out[i], Z[i] + f.out[i], 1e-6);
+  const w = Float32Array.from({ length: 8 }, (_, i) => (i % 3) - 1), L = async (z) => (await P.predict(be, mlp, z, acts, 2, 4)).out.reduce((a, v, i) => a + v * w[i], 0);
+  const dZ = await P.predictBackward(be, mlp, r, w);
+  for (let i = 0; i < 8; i++) { const zp = Float32Array.from(Z), zm = Float32Array.from(Z); zp[i] += 1e-3; zm[i] -= 1e-3; near(dZ[i], ((await L(zp)) - (await L(zm))) / 2e-3, 2e-2, 'dZ ' + i); }
+});
+
+test('the cell encoder: forward and backward agree with finite differences', async () => {
+  const model = P.newWorldModel(m, 'image', 2, TINY), n = 2, X = Float32Array.from({ length: n * 432 }, (_, i) => Math.cos(i * 0.37));
+  const w = Float32Array.from({ length: n * 4 }, (_, i) => 0.3 * (i - 3)), loss = async () => (await P.encFwd(be, model.enc, X, n)).z.reduce((a, v, i) => a + v * w[i], 0);
+  const f = await P.encFwd(be, model.enc, X, n);
+  assert.equal(f.h.length, n * 8); assert.equal(f.z.length, n * 4);
+  const ps = P.encParams(model.enc); for (const p of ps) p.g.fill(0);
+  await P.encBwd(be, model.enc, X, f, w, n);
+  for (const pi of [0, 1, 2, 3, 4, 6, 8, 9]) {
+    const p = ps[pi], j = Math.min(1, p.w.length - 1), keep = p.w[j];
+    p.w[j] = keep + 1e-3; const up = await loss(); p.w[j] = keep - 1e-3; const dn = await loss(); p.w[j] = keep;
+    near(p.g[j], (up - dn) / 2e-3, 3e-2, 'param ' + pi);
+  }
+  const tx = P.newWorldModel(m, 'text', 2, TINY), ids = Int32Array.from({ length: 2 * W.MAX_LEN }, (_, i) => (i % 7) + 3), ft = await P.encFwd(be, tx.enc, ids, 2);
+  assert.equal(ft.z.length, 8); assert.equal(await P.encBwd(be, tx.enc, ids, ft, new Float32Array(8), 2), undefined);
+});
+
+test('training batches: six views per stretch, grouped by room, standardised cells for images, tokens for text', () => {
+  const im = P.newWorldModel(m, 'image', 1, { ...TINY, group: 4 }), tb = P.transitionBatch(m, im, 8, W.seeded(1));
+  assert.equal(tb.X.length, 6 * 8 * 432); assert.equal(tb.a0.length, 8); assert.equal(tb.chains.length, 8);
+  for (let b = 0; b < 8; b++) { assert.equal(tb.chains[b].actions[0], tb.a0[b]); assert.equal(tb.chains[b].actions[1], tb.a1[b]); }
+  const room = (c) => Array.from(c.states[0].slice(3)).join();
+  assert.equal(room(tb.chains[0]), room(tb.chains[3])); assert.equal(room(tb.chains[4]), room(tb.chains[7])); assert.notEqual(room(tb.chains[0]), room(tb.chains[4]));
+  const row = tb.X.slice(0, 432); near(row.reduce((a, v) => a + v, 0) / 432, 0, 1e-5);
+  const solo = P.transitionBatch(m, { ...im, group: 1 }, 6, W.seeded(1)); assert.notEqual(room(solo.chains[0]), room(solo.chains[1]));
+  const raw = P.transitionBatch(m, { ...P.newWorldModel(m, 'image', 1, { ...TINY, patch: false, standardize: false }) }, 2, W.seeded(1));
+  assert.ok(raw.X.every((v) => v >= 0 && v <= 1));
+  const tx = P.newWorldModel(m, 'text', 1, TINY), tt = P.transitionBatch(m, tx, 3, W.seeded(2));
+  assert.ok(tt.X instanceof Int32Array); assert.equal(tt.X.length, 6 * 3 * W.MAX_LEN);
+  assert.equal(W.decodeTokens(tt.X.slice(0, W.MAX_LEN), tx.vocab).split(' ')[0].length > 0, true);
+  assert.notDeepEqual(Array.from(tt.X.slice(0, W.MAX_LEN)), Array.from(tt.X.slice(3 * W.MAX_LEN, 4 * W.MAX_LEN)), 'two views of one state are phrased differently');
+});
+
+test('slowness: value and gradient match finite differences', () => {
+  const n = 6, Z = Float32Array.from({ length: 6 * n }, (_, i) => Math.sin(i * 1.3)), blk = (t, v) => Z.subarray((2 * t + v) * n, (2 * t + v + 1) * n);
+  const val = () => P.slowness(blk, new Float32Array(6 * n), n, 0.7);
+  const dz = new Float32Array(6 * n), v0 = P.slowness(blk, dz, n, 0.7);
+  let manual = 0; for (let t = 0; t < 2; t++) for (let i = 0; i < n; i++) { const d = 0.5 * (blk(t, 0)[i] + blk(t, 1)[i]) - 0.5 * (blk(t + 1, 0)[i] + blk(t + 1, 1)[i]); manual += 0.7 * d * d / (2 * n); }
+  near(v0, manual, 1e-9);
+  for (const i of [0, 7, 13, 20, 29, 35]) { const keep = Z[i]; Z[i] = keep + 1e-4; const up = val(); Z[i] = keep - 1e-4; const dn = val(); Z[i] = keep; near(dz[i], (up - dn) / 2e-4, 1e-3, 'dz ' + i); }
+  assert.equal(P.slowness(blk, new Float32Array(6 * n), n, 0), 0);
+});
+
+test('training: deterministic per seed, every stage moves only what it should, the loss falls', async () => {
+  const run = async (cfg, modality = 'image') => { const model = modality === 'pixel' ? P.newPixelModel(m, 4, TINY) : P.newWorldModel(m, modality, 4, TINY); const log = await P.train(be, model, m, { steps: 6, batch: 4, slices: 4, seed: 4, ...cfg }, {}); return { model, log }; };
+  const a = await run({ slow: 0.3 }), b = await run({ slow: 0.3 });
+  assert.deepEqual(a.log, b.log); assert.equal(a.log.length, 1); assert.equal(a.log[0].step, 1);
+  assert.ok(a.log[0].slow > 0); assert.ok(a.log[0].sig > 0 && a.log[0].inv > 0);
+  const longer = await P.train(be, P.newWorldModel(m, 'image', 4, TINY), m, { steps: 50, batch: 4, slices: 4, seed: 4 }, {});
+  assert.deepEqual(longer.map((r) => r.step), [1, 25, 50]);
+  const stages = []; const enc = P.newWorldModel(m, 'image', 4, TINY), w0 = Float32Array.from(enc.enc.backbone.layers[0].W), p0 = Float32Array.from(enc.pred.layers[0].W);
+  await P.train(be, enc, m, { steps: 4, batch: 4, slices: 4, seed: 4, encoderFirst: 0.5 }, { onStep: (s, info) => { stages.push([s, info.slow === 0, Float32Array.from(enc.enc.backbone.layers[0].W), Float32Array.from(enc.pred.layers[0].W)]); } });
+  assert.notDeepEqual(Array.from(stages[0][2]), Array.from(w0), 'stage 1 moves the encoder'); assert.deepEqual(Array.from(stages[1][3]), Array.from(p0), 'and not the predictor');
+  assert.deepEqual(Array.from(stages[3][2]), Array.from(stages[1][2]), 'stage 2 freezes the encoder'); assert.notDeepEqual(Array.from(stages[3][3]), Array.from(p0), 'and moves the predictor');
+  let stopped = 0; await P.train(be, P.newWorldModel(m, 'image', 4, TINY), m, { steps: 9, batch: 4, slices: 4 }, { onStep: (s) => { stopped = s; return s < 3; } }); assert.equal(stopped, 3);
+  const px = await run({}, 'pixel'); assert.equal(px.log[0].sig, 0); assert.ok(px.log[0].loss > 0);
+  const tx = await run({ slow: 0.1 }, 'text'); assert.ok(tx.log[0].loss > 0);
+  const joint = await run({ slow: 0 }); assert.equal(joint.log[0].slow, 0);
+  const lossAt = async (steps) => { const mdl = P.newPixelModel(m, 4, TINY); const log = await P.train(be, mdl, m, { steps, batch: 6, seed: 4, lr: 3e-3 }, {}); return log.at(-1).loss; };
+  assert.ok((await lossAt(60)) < (await lossAt(1)), 'the pixel model learns');
+});
+
+test('held-out scoring: copy, random and shuffled baselines on the same transitions', async () => {
+  const model = P.newWorldModel(m, 'image', 5, TINY), items = P.heldOut(m, 9, 12);
+  assert.equal(items.length, 12); for (const it of items) assert.deepEqual(Array.from(it.s1), Array.from(W.step(m, it.s0, it.a)));
+  assert.deepEqual(P.heldOut(m, 9, 3).map((i) => i.a), items.slice(0, 3).map((i) => i.a));
+  const e = await P.predictionError(be, model, m, items, 3), e2 = await P.predictionError(be, model, m, items, 3);
+  assert.deepEqual(e, e2); assert.equal(e.n, 12);
+  for (const k of ['trained', 'copy', 'random', 'shuffled', 'variance']) assert.ok(Number.isFinite(e[k]) && e[k] >= 0, k);
+  for (const L of model.pred.layers) { L.W.fill(0); L.b.fill(0); }
+  const z = await P.predictionError(be, model, m, items, 3);
+  near(z.trained, z.copy, 1e-9, 'a zero predictor is "nothing changes"'); near(z.shuffled, z.copy, 1e-9);
+  assert.ok(z.random > z.copy, 'an untrained predictor is worse than copying');
+  const tx = P.newWorldModel(m, 'text', 5, TINY); assert.ok(Number.isFinite((await P.predictionError(be, tx, m, items, 3)).trained));
+  const px = P.newPixelModel(m, 5, TINY), pe = await P.pixelError(be, px, m, items, 3);
+  assert.ok(pe.trained > 0 && pe.copy >= 0 && pe.n === 12);
+  for (const L of px.pred.layers) { L.W.fill(0); L.b.fill(0); }
+  const pz = await P.pixelError(be, px, m, items, 3); near(pz.trained, pz.copy, 1e-9);
+  const enc = await P.encode(be, model, P.observe(m, model, m.start, W.seeded(1)), 1); assert.equal(enc.z.length, 4); assert.equal(enc.h.length, 8);
+  assert.equal(P.observe(m, tx, m.start, W.seeded(1)).length, W.MAX_LEN);
+  assert.equal(P.prep(m, { std: false, enc: null }, Float32Array.from([0.5])).length, 1);
+});
+
+test('bundles: a world model survives export and import exactly; broken bundles are refused', async () => {
+  const model = P.newWorldModel(m, 'image', 6, TINY), px = P.newPixelModel(m, 6, TINY);
+  const b = JSON.parse(JSON.stringify(P.toBundle(m, model, { N: 9 }, { pixel: P.pixelToJSON(px), note: 'x' })));
+  assert.equal(b.format, 'world-engine-bundle/1'); assert.equal(b.note, 'x'); assert.deepEqual(b.planner, { N: 9 }); assert.equal(b.std, true);
+  const got = P.fromBundle(b), X = P.observe(m, model, m.start, W.seeded(2));
+  assert.deepEqual(Array.from((await P.encode(be, got.model, X, 1)).z), Array.from((await P.encode(be, model, X, 1)).z));
+  assert.deepEqual(Array.from(got.world.walls), Array.from(m.walls)); assert.deepEqual(Array.from(got.world.start), Array.from(m.start)); assert.deepEqual(got.world.names, m.names);
+  assert.equal(got.model.k, 4); assert.equal(got.model.std, true); assert.equal(got.model.modality, 'image');
+  const p2 = P.pixelFromJSON(b.pixel), x = W.renderImage(m, m.start, W.seeded(3));
+  assert.deepEqual(Array.from((await P.predict(be, p2.pred, x, [1], 1, px.D)).out), Array.from((await P.predict(be, px.pred, x, [1], 1, px.D)).out));
+  const tx = P.newWorldModel(m, 'text', 6, TINY), tb = P.fromBundle(JSON.parse(JSON.stringify(P.toBundle(m, tx, null))));
+  assert.equal(tb.model.modality, 'text'); assert.deepEqual(tb.model.vocab, tx.vocab); assert.equal(tb.planner, null);
+  assert.equal(P.fromBundle(null), null); assert.equal(P.fromBundle({ ...b, format: 'x' }), null); assert.equal(P.fromBundle({ ...b, world: { ...b.world, walls: [1] } }), null);
+  assert.equal(P.fromBundle({ ...b, encoder: b.encoder.slice(1) }), null); assert.equal(P.fromBundle({ ...b, predictor: { ...b.predictor, weights: [b.predictor.weights[1], ...b.predictor.weights.slice(1)] } }), null);
+  assert.equal(P.fromBundle({ ...b, spec: null }), null); assert.equal(P.fromBundle({ ...b, encoder: 'x' }), null); assert.equal(P.fromBundle({ ...b, predictor: null }), null);
+  assert.equal(P.pixelFromJSON(null), null); assert.equal(P.pixelFromJSON({ ...b.pixel, weights: b.pixel.weights.slice(1) }), null); assert.equal(P.pixelFromJSON({ ...b.pixel, weights: [b.pixel.weights[1], ...b.pixel.weights.slice(1)] }), null);
+  assert.equal(P.worldFromJSON({ ...b.world, start: [1] }), null); assert.equal(P.worldFromJSON({ ...b.world, W: 1.5 }), null); assert.equal(P.worldFromJSON({ ...b.world, H: 'x' }), null); assert.equal(P.worldFromJSON({ ...b.world, mass: 'x' }), null); assert.equal(P.worldFromJSON(null), null);
+  assert.deepEqual(Array.from(P.b64ToF32(P.bytesToB64(new Uint8Array(Float32Array.from([1.5, -2, 3e-8]).buffer)))), [1.5, -2, Math.fround(3e-8)]);
+  for (const n of [1, 2, 3, 4, 5]) { const u = Uint8Array.from({ length: n }, (_, i) => i * 77 + 1); assert.equal(P.bytesToB64(u), Buffer.from(u).toString('base64')); }
+  assert.equal(P.b64ToF32('@@@@').length, 0); assert.equal(P.b64ToF32(5).length, 0);
+});
+
+test('hostile input never throws at the edge', async () => {
+  for (const f of [P.standardize, P.patchify, P.newWorldModel, P.newPixelModel, P.withActions, P.transitionBatch, P.slowness, P.heldOut, P.observe, P.toBundle, P.fromBundle, P.pixelToJSON, P.pixelFromJSON, P.bytesToB64, P.encParams, P.buildEncoder, P.prep, P.mlpParams, P.makePatchEncoder]) for (const args of [[], [null], [{}, {}, {}], [1n]]) assert.doesNotThrow(() => f(...args));
+  for (const f of [P.predict, P.predictBackward, P.latentStep, P.pixelStep, P.train, P.encode, P.predictionError, P.pixelError, P.encFwd, P.encBwd]) for (const args of [[], [null], [be, {}, {}, {}]]) await assert.doesNotReject(async () => f(...args));
+});
+
+test('more exact checks: action 0, no write outside its row, what an image model is shown, ungrouped batches', () => {
+  const Z = Float32Array.from({ length: 8 }, (_, i) => i + 1);
+  assert.deepEqual(Array.from(P.withActions(Z, Int32Array.from([0, 3]), 2, 4)), [1, 2, 3, 4, 1, 0, 0, 0, 0, 0, 5, 6, 7, 8, 0, 0, 0, 1, 0, 0]);
+  assert.deepEqual(Array.from(P.withActions(Z, Int32Array.from([9, -1]), 2, 4)), [1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 5, 6, 7, 8, 0, 0, 0, 0, 0, 0], 'out-of-range actions write nowhere');
+  assert.deepEqual(Array.from(P.withActions(Z, Int32Array.from([6, 5]), 2, 4)), [1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 5, 6, 7, 8, 0, 0, 0, 0, 0, 1], 'action 6 is one past the last');
+  const im = P.newWorldModel(m, 'image', 1, TINY), a = P.observe(m, im, m.start, W.seeded(3)), b = P.patchify(P.standardize(W.renderImage(m, m.start, W.seeded(3))), m.W, m.H);
+  assert.deepEqual(Array.from(a), Array.from(b));
+  const raw = P.newWorldModel(m, 'image', 1, { ...TINY, patch: false }), c = P.observe(m, raw, m.start, W.seeded(3));
+  assert.deepEqual(Array.from(c), Array.from(P.standardize(W.renderImage(m, m.start, W.seeded(3)))), 'a flat encoder sees the standardised frame as it is');
+  const solo = P.transitionBatch(m, { ...im, group: 1 }, 3, W.seeded(8)), r = W.seeded(8), want = [0, 1, 2].map(() => W.chain(m, r, 2));
+  solo.chains.forEach((ch, i) => assert.deepEqual(ch.states.map((s) => Array.from(s)), want[i].states.map((s) => Array.from(s))));
+  assert.equal(P.worldFromJSON({ W: '6', H: 6, walls: Array(36).fill(0), mass: [], start: [1, 1, 4, -1] }), null);
+  assert.equal(P.worldFromJSON({ W: 6, H: '6', walls: Array(36).fill(0), mass: [], start: [1, 1, 4, -1] }), null);
+  assert.equal(P.worldFromJSON({ W: 6, H: 6, walls: '0'.repeat(36), mass: [], start: [1, 1, 4, -1] }), null);
+  assert.equal(P.worldFromJSON({ W: 6, H: 6, walls: Array(36).fill(0), mass: 'xx', start: [1, 1, 4, -1, 2, 2, 3, 3] }), null);
+  assert.equal(P.worldFromJSON({ W: 6, H: 6, walls: Array(36).fill(0), mass: [1], start: '12345678' }), null);
+  assert.ok(P.worldFromJSON({ W: 6, H: 6, walls: Array(36).fill(0), mass: [1], start: [1, 1, 4, -1, 2, 2] }));
+});
+
+test('each training stage computes the gradients it should, and only those', async () => {
+  const grads = async (stage) => {
+    const model = P.newWorldModel(m, 'image', 3, TINY), ps = [...P.encParams(model.enc), ...P.mlpParams(model.pred)];
+    for (const p of ps) p.g.fill(0);
+    const { epGrid } = await import('../src/jepa.mjs');
+    const info = await P.latentStep(be, model, m, W.seeded(4), { batch: 4, lambda: 0.02, slices: 4, slow: 0.3, grid: epGrid(), stage });
+    const nz = (list) => list.some((p) => p.g.some((v) => v !== 0));
+    return { enc: nz(P.encParams(model.enc)), pred: nz(P.mlpParams(model.pred)), info };
+  };
+  const e = await grads('encoder'), p = await grads('predictor'), j = await grads('joint'), d = await grads(undefined);
+  assert.deepEqual([e.enc, e.pred], [true, false]); assert.ok(e.info.slow > 0);
+  assert.deepEqual([p.enc, p.pred], [false, true]); assert.equal(p.info.slow, 0);
+  assert.deepEqual([j.enc, j.pred], [true, true]); assert.ok(j.info.slow > 0);
+  assert.deepEqual(d.info, j.info, 'no stage named is the joint stage');
+});
+
+test('golden: training, scoring and the pixel baseline, to the last bit', async () => {
+  const { createHash } = await import('node:crypto');
+  const h = (arrs) => createHash('sha256').update(Buffer.concat(arrs.map((a) => Buffer.from(Float64Array.from(a).buffer)))).digest('hex').slice(0, 16);
+  const joint = P.newWorldModel(m, 'image', 11, TINY); await P.train(be, joint, m, { steps: 4, batch: 4, slices: 4, seed: 11, slow: 0.3 }, {});
+  const staged = P.newWorldModel(m, 'image', 12, TINY); await P.train(be, staged, m, { steps: 4, batch: 4, slices: 4, seed: 12, encoderFirst: 0.5, slow: 0.3 }, {});
+  const tiny = { ...TINY, hidden: 6, feat: 4, projHidden: 4, k: 2, predHidden: 3, patchDim: 1 }, long = P.newWorldModel(m, 'image', 17, tiny);
+  await P.train(be, long, m, { steps: 124, batch: 2, slices: 2, seed: 17, encoderFirst: 0.5, slow: 0.3 }, {});   // both stages run past the 50-step warm-up, so each stage's schedule length matters
+  const pix = P.newPixelModel(m, 13, TINY); await P.train(be, pix, m, { steps: 3, batch: 3, seed: 13 }, {});
+  const items = P.heldOut(m, 14, 10), e = await P.predictionError(be, joint, m, items, 15), e0 = await P.predictionError(be, joint, m, items), pe = await P.pixelError(be, pix, m, items, 16), pe0 = await P.pixelError(be, pix, m, items);
+  assert.equal(h([...P.encParams(joint.enc), ...P.mlpParams(joint.pred)].map((p) => p.w)), '761e46e2d09de097', 'joint');
+  assert.equal(h([...P.encParams(staged.enc), ...P.mlpParams(staged.pred)].map((p) => p.w)), '8f62b9196c0d098a', 'staged');
+  assert.equal(h([...P.encParams(long.enc), ...P.mlpParams(long.pred)].map((p) => p.w)), 'db26c10b37194378', 'staged past the warm-up');
+  assert.equal(h(P.mlpParams(pix.pred).map((p) => p.w)), '34a8c478a110ba1c', 'pixel');
+  assert.equal(h([[e.trained, e.copy, e.random, e.shuffled, e.variance, e0.trained, e0.random, e0.shuffled, pe.trained, pe.copy, pe0.trained, pe0.copy]]), '2404d306475e3665', 'scores');
+});
