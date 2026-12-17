@@ -2232,7 +2232,11 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) l
 // inlined byte for byte; this file only wires them to the page. Every number it writes is worked out here, in your tab.
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const getJSON = async (p) => { try { const r = await fetch(p); return r.ok ? await r.json() : null; } catch { return null; } };
+// every record and model is optional to the page: a fetch that has not answered in 8 s (or 30 s for a model) counts as missing
+const getJSON = async (p, ms = 8000) => {
+  const ctl = typeof AbortController === 'function' ? new AbortController() : null, t = ctl ? setTimeout(() => ctl.abort(), ms) : null;
+  try { const r = await fetch(p, ctl ? { signal: ctl.signal } : undefined); return r.ok ? await r.json() : null; } catch { return null; } finally { if (t) clearTimeout(t); }
+};
 const SEALING = '<span class="tag gd">sealing now</span>';
 const live = typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -2320,20 +2324,28 @@ async function mapFile(ev) {
 async function engine() {
   if (S.be) return S.be;
   let gpu = null;
-  try { gpu = typeof makeGpuBackend === 'function' ? await makeGpuBackend() : null; } catch { gpu = null; }
+  // a graphics stack that never answers must not hang the page: WebGPU gets 4 s to start, then the CPU kernels take over
+  try { gpu = typeof makeGpuBackend === 'function' ? await within(makeGpuBackend(), 4000) : null; } catch { gpu = null; }
+  if (gpu) { const raw = gpu.gemm; gpu.gemm = async (...a) => { try { return await within(raw(...a), 8000); } catch (e) { const f = new Error('the graphics chip stopped answering'); f.fatal = true; throw f; } }; }
   S.be = gpu || NN.cpuBackend; S.gpu = gpu;
   $('hudBackend').textContent = gpu ? 'WebGPU' : 'CPU';
   return S.be;
+}
+const within = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('the graphics chip did not answer')), ms))]);
+// a GPU rollout that stops answering drops this tab's planners to the CPU kernel for good, and says so
+function guarded(r) {
+  if (!r) return null;
+  return { ...r, async rollout(...a) { try { return await within(r.rollout(...a), 5000); } catch (e) { S.roll = null; S.rollPix = null; $('hudBackend').textContent = 'CPU (the graphics chip stopped answering)'; return PLANNER.rolloutCosts(NN.cpuBackend, a[0].length === S.model.k ? S.model.pred : S.pixel.pred, a[0], a[1], a[2], a[3], a[4], a[0].length, PLAN.early, false); } } };
 }
 // the planner's rollouts on the GPU (one dispatch for all futures), checked against the gated CPU kernel before use
 async function gpuRollout(mlp, d) {
   if (!S.gpu || typeof makeRolloutGpu !== 'function') return null;
   try {
-    const r = await makeRolloutGpu(S.gpu.device, mlp, PLAN.early), rng = KERNEL.mulberry32(5), N = 16, H = 4;
+    const r = await within(makeRolloutGpu(S.gpu.device, mlp, PLAN.early), 4000), rng = KERNEL.mulberry32(5), N = 16, H = 4;
     const start = Float32Array.from({ length: d }, () => rng() - 0.5), goal = Float32Array.from({ length: d }, () => rng() - 0.5), seqs = PLANNER.sample(new Float64Array(H * 6).fill(1 / 6), N, H, 6, rng);
-    const a = await r.rollout(start, goal, seqs, N, H), b = await PLANNER.rolloutCosts(NN.cpuBackend, mlp, start, goal, seqs, N, H, d, PLAN.early, false);
+    const a = await within(r.rollout(start, goal, seqs, N, H), 4000), b = await PLANNER.rolloutCosts(NN.cpuBackend, mlp, start, goal, seqs, N, H, d, PLAN.early, false);
     for (let i = 0; i < N; i++) if (!(Math.abs(a[i] - b[i]) <= 1e-3 * Math.max(1, Math.abs(b[i])))) return null;
-    return r;
+    return guarded(r);
   } catch { return null; }
 }
 async function attach(model, pixel, probe, origin) {
@@ -2357,7 +2369,7 @@ async function loadSealed() {
   if (S.worldKey === 'own') { $('trainOut').innerHTML = 'Your own world has no trained model yet: press <b>Train on this world</b>.'; return; }
   S.busy = true; $('trainOut').textContent = 'Loading the trained world model…';
   try {
-    const world = S.m, j = await getJSON(`data/models/${S.worldKey}.json`), got = j && PREDICTOR.fromBundle(j);
+    const world = S.m, j = await getJSON(`data/models/${S.worldKey}.json`, 30000), got = j && PREDICTOR.fromBundle(j);
     if (S.m !== world) return;                       // the visitor picked another world while this one loaded
     if (!got) { $('trainOut').innerHTML = 'No trained model on file for this world: press <b>Train on this world</b>.'; return; }
     const pixel = j.pixel ? PREDICTOR.pixelFromJSON(j.pixel) : null, probe = j.probe ? { k: j.probe.k, W: Float32Array.from(j.probe.W) } : await fitDrawingProbe(got.model, S.m);
@@ -2403,6 +2415,9 @@ async function train() {
     S.trainedSteps = steps;
     const ok = err && err.trained < err.copy;
     $('trainOut').innerHTML = `${S.stop ? '<span class="gold">Stopped early.</span> ' : ''}Held-out prediction error <b class="${ok ? 'pass' : 'bad'}">${err ? err.trained.toFixed(4) : '?'}</b> vs "nothing changes" ${err ? err.copy.toFixed(4) : '?'} and with the actions shuffled ${err ? err.shuffled.toFixed(4) : '?'}. ${ok ? 'It has learned what actions do.' : 'Not yet better than "nothing changes": train for more steps.'}`;
+  } catch (e) {
+    S.be = NN.cpuBackend; S.gpu = null; $('hudBackend').textContent = 'CPU';
+    $('trainOut').innerHTML = `<span class="bad">${esc(e && e.message ? e.message : 'training stopped')}.</span> This tab now uses the processor: press <b>Train on this world</b> again.`;
   } finally { S.busy = false; }
 }
 
@@ -2449,7 +2464,7 @@ async function go() {
     $('planOut').textContent = 'Imagining futures…';
     const r = await episode(S.model, S.roll, 'trail', 30);
     S.futures = []; draw();
-    $('planOut').innerHTML = r.ok ? `<span class="pass">Reached the goal in ${r.steps} steps</span> (shortest walk ${d0}) · ${median(r.times).toFixed(1)} ms per plan · ${(PLAN.N * PLAN.iters).toLocaleString()} futures imagined per step` : `<span class="bad">Did not reach the goal in 30 steps.</span> ${median(r.times).toFixed(1)} ms per plan. Train longer, or pick a nearer goal.`;
+    $('planOut').innerHTML = r.ok ? `<span class="pass">Reached the goal in ${r.steps} steps</span> (${d0 >= 0 && r.steps < d0 ? `walking round every box takes ${d0}: it pushed one out of the way` : d0 >= 0 ? `walking round every box takes ${d0}` : 'boxes block every walk: it pushed through'}) · ${median(r.times).toFixed(1)} ms per plan · ${(PLAN.N * PLAN.iters).toLocaleString()} futures imagined per step` : `<span class="bad">Did not reach the goal in 30 steps.</span> ${median(r.times).toFixed(1)} ms per plan. Train longer, or pick a nearer goal.`;
   } finally { S.busy = false; }
 }
 async function race() {
@@ -2544,10 +2559,6 @@ function costCase() {
 }
 const SLOW = 0.3;
 const ready = (async () => {
-  S.gates = await getJSON('data/gates.json'); S.w4diag = await getJSON('data/w4-diagnose.json');
-  const published = await getJSON('data/published.json');
-  S.run = published && published.run ? await getJSON('data/run.json') : null;
-  if (S.run) { const sp = await getJSON('data/speed.json'); if (sp) S.run = { ...S.run, speed: sp }; }
   render();
   setWorld(WORLD.loadWorld('warehouse'), 'warehouse');
   $('rejudge').addEventListener('click', rejudge);
@@ -2568,12 +2579,17 @@ const ready = (async () => {
   $('speedBtn').addEventListener('click', timeBoth);
   $('exportSpeed').addEventListener('click', exportSpeed);
   $('ccRun').addEventListener('click', costCase);
-  $('world').addEventListener('click', (ev) => { if (S.busy || !S.m) return; const c = cellAt(ev); if (!c || S.m.walls[c[1] * S.m.W + c[0]]) return; S.goal = c; S.trail = []; S.trail2 = []; S.futures = []; draw(); $('planOut').innerHTML = `Goal set: column ${c[0] + 1}, row ${c[1] + 1} · shortest walk ${WORLD.walkDistance(S.m, S.s, c[0], c[1])} moves. Press <b>Plan and go</b>.`; });
+  $('world').addEventListener('click', (ev) => { if (S.busy || !S.m) return; const c = cellAt(ev); if (!c || S.m.walls[c[1] * S.m.W + c[0]]) return; S.goal = c; S.trail = []; S.trail2 = []; S.futures = []; draw(); { const d = WORLD.walkDistance(S.m, S.s, c[0], c[1]); $('planOut').innerHTML = `Goal set: column ${c[0] + 1}, row ${c[1] + 1} · ${d >= 0 ? `${d} moves walking round every box` : 'the boxes block every walk: it will have to push'}. Press <b>Plan and go</b>.`; } });
   document.addEventListener('keydown', (e) => { const k = { ArrowUp: 0, ArrowDown: 1, ArrowLeft: 2, ArrowRight: 3, g: 4, d: 5 }[e.key]; if (k === undefined || !e.target || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName || '')) return; if (e.key.startsWith('Arrow')) e.preventDefault(); drive(k); });
-  S.crystal = CRYSTAL.mount($('crystal'), { energy: 0.9 });
+  const QS = typeof location !== 'undefined' && location.search ? new URLSearchParams(location.search) : null, still = !!(QS && QS.has('still'));
+  // the records load in parallel, each with its own timeout; the page is usable before they arrive
+  const [gates, w4, published, run, speed] = await Promise.all(['data/gates.json', 'data/w4-diagnose.json', 'data/published.json', 'data/run.json', 'data/speed.json'].map((p) => getJSON(p)));
+  S.gates = gates; S.w4diag = w4; S.run = published && published.run && run ? (speed ? { ...run, speed } : run) : null;
+  render();
+  S.crystal = still ? null : CRYSTAL.mount($('crystal'), { energy: 0.9 });
   if (S.crystal) { render(); S.crystal.onHover((i) => { const v = S.verdicts[i % Math.max(1, S.verdicts.length)]; if (v) $('facet').innerHTML = `<b>${v.id} ${esc(v.name)}</b> · ${v.pass === true ? 'pass' : v.pass === false ? 'FAIL, kept' : 'sealing now'}`; }); HOUSE.bindScroll(S.crystal, 0.9); }
   HOUSE.reveal(document); HOUSE.light(document);
-  if (live) { setTimeout(() => { loadSealed(); }, 50); if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); }
+  if (live) { if (!still) setTimeout(() => { loadSealed(); }, 50); if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); }
 })();
 window.__build = { ready, S, render, rejudge, engine, gpuRollout, attach, kit: { KERNEL, NN, WORLD, PREDICTOR, PLANNER, CLAIMS } };
 </script>
