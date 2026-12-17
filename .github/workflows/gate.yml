@@ -34,6 +34,9 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
       - name: CLEAN, with the counts as committed
+        # a mutant that grows an array without bound must crash its own test run (killed), not take the runner down
+        env:
+          NODE_OPTIONS: --max-old-space-size=2048
         run: |
           git clone --depth 1 --branch v0.6 https://github.com/sjgant80-hub/witness.git .witness
           node scripts/gates.mjs --witness .witness/witness.mjs --check --only "${{ matrix.file }}"
