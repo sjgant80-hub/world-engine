@@ -603,5 +603,29 @@
   "mutation": "< → <=",
   "snippet": "for (let b = 0; b < m.mass.length; b++) { if (b === s[3] || k >= open.length) continue; n[",
   "reason": "equivalent (round 2): the extra b = mass.length writes the two slots past the end of the state's Int16Array (length 4 + 2 per box), which JavaScript drops; its k++ comes after every real box is placed"
+ },
+ {
+  "source": "predictor.mjs",
+  "mutation": "> → >=",
+  "snippet": "const fresh = Math.max(0, Math.min(B, Math.round(B * (model.mix > 0 ? model.mix : 0)))), c",
+  "reason": "equivalent (round 2): for both shares (mix and cross) the only values where > 0 and >= 0 differ are 0 itself (0 either way) and nothing else; a negative share is clamped to 0 by the Math.max(0, …) around it"
+ },
+ {
+  "source": "predictor.mjs",
+  "mutation": "< → <=",
+  "snippet": "for (let b = 0; b < n; b++) {",
+  "reason": "equivalent (round 2): the extra iteration (index = length) reads undefined and writes one past the end of a typed array, which JavaScript drops; every in-range element is computed exactly as before (clausify: row n reads ids past the end — undefined is no word, no PAD, no EOS — and writes past the end of T and on)"
+ },
+ {
+  "source": "predictor.mjs",
+  "mutation": "< → <=",
+  "snippet": "for (let r = 0; r < n * C; r++) if (on[r]) { const b = Math.floor(r / C); for (let j = 0; ",
+  "reason": "equivalent (round 2): the extra iteration (index = length) reads undefined and writes one past the end of a typed array, which JavaScript drops; every in-range element is computed exactly as before (r = n·C: on[n·C] is undefined, so nothing is pooled; the inner j ≤ cd reading is killed by the golden value)"
+ },
+ {
+  "source": "predictor.mjs",
+  "mutation": "< → <=",
+  "snippet": "for (let r = 0; r < n * C; r++) if (cache.on[r]) { const b = Math.floor(r / C); dC.set(dPo",
+  "reason": "equivalent (round 2): the extra iteration (index = length) reads undefined and writes one past the end of a typed array, which JavaScript drops; every in-range element is computed exactly as before (r = n·C: cache.on[n·C] is undefined, so nothing is set)"
  }
 ]

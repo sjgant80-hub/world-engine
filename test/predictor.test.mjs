@@ -267,3 +267,26 @@ test('round 2 · batches grouped the other way: one AGENT in rooms that differ; 
   const plain = P.transitionBatch(big, P.newWorldModel(big, 'image', 1, { ...TINY, group: 4 }), 8, W.seeded(6)), again = P.transitionBatch(big, P.newWorldModel(big, 'image', 1, { ...TINY, group: 4, cross: 0, mix: 0 }), 8, W.seeded(6));
   assert.deepEqual(plain.chains, again.chains, 'no cross and no mix: round 1 batches exactly');
 });
+
+test('round 2 · the clause reader exactly: rows never leak into each other; padding and the end mark are not words; golden values', async () => {
+  const vocab = W.vocabOf(m), id = (w) => vocab.indexOf(w), and = id('and'), A = id('a'), CR = id('crate');
+  const two = Int32Array.from([A, and, A, and, A, and, CR, CR, CR, CR, /* row 1 */ CR, W.PAD, W.PAD, W.PAD, W.PAD, W.PAD, W.PAD, W.PAD, W.PAD, W.PAD]);
+  const t2 = P.clausify(two, and, 2, 10, 3, 4);
+  assert.deepEqual(Array.from(t2.on), [1, 1, 1, 1, 0, 0], 'a fourth clause in row 0 is dropped, not written into row 1');
+  assert.deepEqual(Array.from(t2.T.slice(12, 16)), [CR, W.PAD, W.PAD, W.PAD], 'row 1\'s first clause is its own');
+  const full = Int32Array.from([A, CR, A, CR, /* row 1 */ CR, W.PAD, W.PAD, W.PAD]), tf = P.clausify(full, and, 2, 4, 2, 6);
+  assert.deepEqual(Array.from(tf.T.slice(0, 6)), [A, CR, A, CR, W.PAD, W.PAD], 'a full row stops at its own end');
+  const pad = P.clausify(Int32Array.from([W.PAD, A, CR, W.PAD]), and, 1, 4, 2, 4);
+  assert.deepEqual(Array.from(pad.on), [0, 0], 'a row that starts with padding has no clauses'); assert.ok(Array.from(pad.T).every((t) => t === W.PAD));
+  const eos = P.clausify(Int32Array.from([A, CR, W.EOS, A, CR, W.PAD]), and, 1, 6, 2, 6);
+  assert.deepEqual(Array.from(eos.T.slice(0, 6)), [A, CR, W.PAD, W.PAD, W.PAD, W.PAD], 'the end mark ends the caption'); assert.deepEqual(Array.from(eos.on), [1, 0]);
+  const tx = P.newWorldModel(m, 'text', 4, { ...TINY, clauses: true, clauseLen: 8, clauseHidden: 6, clauseDim: 5 });
+  const R = W.seeded(5), Y = new Int32Array(3 * W.MAX_LEN); for (let i = 0; i < 3; i++) Y.set(W.captionTokens(m, W.randomState(m, R), R, tx.vocab), i * W.MAX_LEN);
+  const f = await P.encFwd(be, tx.enc, Y, 3), ps = P.encParams(tx.enc); for (const p of ps) p.g.fill(0);
+  await P.encBwd(be, tx.enc, Y, f, Float32Array.from({ length: 12 }, (_, i) => 0.3 * (i - 5)), 3);
+  const { createHash } = await import('node:crypto'), h = (x) => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 16);
+  assert.equal(h([Array.from(f.z), Array.from(f.h), ps.map((p) => Array.from(p.g))]), 'a4c867277942225e', 'golden: clause codes pooled per row, gradients back to the embedding');
+  const big = W.parseMap('########\n#A..c..#\n#......#\n#..B...#\n#......#\n#..c...#\n#......#\n########');
+  const b = P.transitionBatch(big, P.newWorldModel(big, 'image', 1, { ...TINY, group: 4, cross: 0.25, mix: 0.25 }), 16, W.seeded(4));
+  assert.equal(h([b.chains.map((c) => c.states.map((s) => Array.from(s))), Array.from(b.a0), Array.from(b.a1)]), '89e209f4450ca416', 'golden: rooms, then agents, then fresh rooms, each where it belongs');
+});
