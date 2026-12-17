@@ -1,0 +1,20 @@
+{
+ "v": "world-engine-buyer-walk/2",
+ "round": 2,
+ "at": "2026-12-17T15:08:14.277Z",
+ "runOn": "a local model on the builder's laptop (nothing sent out)",
+ "readings": [
+  {
+   "persona": "CTO / CISO at a regulated manufacturer, reading the second round of results",
+   "focus": "Round 2 says two failed claims now pass. Is that believable: what changed, was the test fresh, were the bars moved, what is still open?",
+   "reading": "- **Understanding of the Product:**\n  - The product is an AI-native solution called World Engine, which allows users to train a world model in their browser to plan actions in a grid world environment.\n  - It uses latent MPC (Model-Predictive Control) to plan actions, which is faster and more efficient than pixel-based MPC.\n  - The model can be exported for offline use, and the planning process is entirely contained within the browser tab.\n\n- **Gaps and Concerns:**\n  - **Hardware Requirements:** Unclear what hardware is needed for training and running the model.\n  - **Training Time:** Not specified how long training takes.\n  - **Latent MPC Explanation:** The term \"latent MPC\" is not fully explained.\n  - **License Information:** The license details are not provided.\n  - **Grid Sizes:** Grid sizes are not explicitly mentioned.\n  - **Training Data Source:** Unclear where the training data comes from.\n  - **Telemetry:** No information on whether there is any telemetry or data collection.\n  - **Seeds:** Definition of \"seeds\" is not clear.\n  - **Claim Verification:** How to check the claims themselves is not detailed.\n  - **Map Changes:** Unclear what happens when the map changes.\n  - **Map File Loading:** Instructions on how to load a map file are missing.\n\n- **One Thing to Click First:**\n  - \"Judge the run again\" to verify the claims and see the results in the browser."
+  },
+  {
+   "persona": "Robotics engineer who will actually use it",
+   "focus": "Can I load my own floor plan, train, plan, and take the model with me? What still fails, in plain words?",
+   "reading": "- **Understood the Product Does:**\n  - Trains a world model in a browser to plan actions in a grid environment.\n  - Allows users to load their own floor plans and train the model.\n  - Provides a planner that can be exported for offline use.\n  - Uses latent space for planning, which is faster than pixel-based planning.\n\n- **Gaps:**\n  - Unclear on the exact hardware requirements.\n  - Missing information on how long training typically takes.\n  - No clear explanation of \"latent MPC.\"\n  - No explicit mention of the license type.\n  - Grid sizes are not specified.\n  - Source of training data is not clear.\n  - Unclear if there is any telemetry or data collection.\n  - Definition of a \"seed\" is missing.\n  - Instructions on how to check the claims themselves are not provided.\n  - Unclear what happens when the map changes.\n  - Instructions on how to load a map file are missing.\n\n- **First Click:**\n  - Click on \"Use my world\" to load and train a custom floor plan."
+  }
+ ],
+ "model": "qwen2.5:7b (local, on the builder's laptop; nothing sent out)",
+ "finding": "both personas copied round 1's list of gaps (printed on the page as 'They could not find: ...') as if those gaps were still open; every one of the eleven was already answered on the page. Fix: the BUYERS WALKED IT section now names, for each past gap, where its answer sits."
+}
