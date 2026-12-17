@@ -19,7 +19,7 @@ export const KERNELS = [
 // what bake() writes into the page: these ids, and every data-bind
 // the page scripts, in order: the WebGPU backends, then the app
 export const APP = ['page/gpu.js', 'page/rollout-gpu.js', 'page/app.js'];
-export const BAKED = ['facet', 'receipts', 'claimStack', 'sealedTable', 'w4why'];
+export const BAKED = ['facet', 'receipts', 'claimStack', 'sealedTable', 'w4why', 'w3why'];
 const LF = (s) => s.split('\r\n').join('\n');
 const nsOf = (spec, from) => {
   const name = spec.split('/').pop();
