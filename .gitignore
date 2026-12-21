@@ -4,3 +4,5 @@ out/sealed/*-image.json
 out/sealed/*-pixel.json
 out/sealed/*/*-image.json
 out/sealed/*/*-pixel.json
+out/dev/
+out/sealed/r2design/*-image.json

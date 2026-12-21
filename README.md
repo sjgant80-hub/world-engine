@@ -9,7 +9,7 @@ watch it plan, and export the trained model and planner to run offline. Nothing 
 
 ## What a stranger does with it
 
-1. **Pick a world or draw your own** — `#` wall, `.` floor, `A` agent, `c` light crate (slides when pushed), `B` heavy
+1. **Pick a world or draw your own** — `#` wall, `.` floor, `~` shade (the camera cannot see a box in it), `A` agent, `c` light crate (slides when pushed), `B` heavy
    block (moves only with a run-up); name the things in your own words.
 2. **Load the trained model** (built-in worlds) **or train one here** — live loss curve, then a held-out score against
    "nothing changes".
@@ -25,9 +25,12 @@ node scripts/run-bundle.mjs world-model-warehouse.json 6 6
 
 * **Dynamic world** (`src/world.mjs`): physics with mass, momentum and collisions; every state rendered as a 16×16 image
   with its own lighting and sensor noise, and as a sentence in the user's words.
-* **Action-conditioned latent predictor** (`src/predictor.mjs`): a cell encoder E(s_t) → z_t and a predictor
+* **Action-conditioned latent predictor** (`src/predictor.mjs`): an encoder E(s_t) → z_t and a predictor
   P(z_t, a_t) → ẑ_{t+1}, trained with LeJEPA + SIGReg — the prediction is one more view of the next state, held to its
-  real views by the invariance term; two steps unrolled; a slowness term; batches grouped by room.
+  real views by the invariance term; two steps unrolled; a slowness term.
+* **Twin encoders** (round 3, `factorStep`, `makeTwinEncoder`): each world model has an AGENT encoder (16 of the 32 latent
+  numbers) spread over room-grouped stretches, where only the agent differs, and a ROOM encoder (the other 16) spread over
+  fresh rooms, where the boxes differ: one encoder spread by one kind of batch carries one factor, never both.
 * **Latent MPC** (`src/planner.mjs`): Cross-Entropy Method over 256 action sequences × 8 steps × 3 rounds. In the page the
   WHOLE planner runs on WebGPU (`page/cem-gpu.js`, round 2): every round (draw, imagine, score, rank, refit) in one
   submission, one readback per plan, checked round by round against the gated CPU kernel (counter-hash dice, f32 refit)
@@ -40,17 +43,22 @@ node scripts/run-bundle.mjs world-model-warehouse.json 6 6
 
 ## The sealed runs
 
-Claims W1–W4 written in `CLAIMS.md` and `src/claims.mjs`, frozen with the kernels, the run script and its config in
-`SEAL.json`, then run. **Round 2** (seal `a552e4450607`, branch `round-2-seal`): the fresh primary on the `garden` map with
-seeds 6101/6202/6303 is the verdict (`data/run.json`, `data/speed.json`); round 1's map, seeds and salts re-run with the
-round-2 design beside it (`data/run-frozen.json`). **Round 1** (seal `e316f515dfae`, the `rooms` map) is kept as it was run in
-`data/round-1/`. The live page re-judges every claim of both rounds in your tab, and a failed claim stays on it in red.
+Claims written in `CLAIMS.md` and `src/claims.mjs`, frozen with the kernels, the run script and its configs in `SEAL.json`,
+then run. **Round 3** (seal `fd1553ee8019`, branch `round-3-seal`): the fresh primary on the shaded `yard` map with seeds
+7101/7202/7303 is the verdict (`data/run.json`, `data/speed.json`): W1, W2, W4 pass; **W5 (both models carry the box layout)
+red** in 2 of 6 readings; **W6 (R@1 twice round 2's) red**. Round 2's design on the same fresh set is the ablation arm
+(`data/run-r2design.json`); round 2's garden set with round 3's design is the frozen comparable (`data/run-frozen.json`,
+W5 passes in every seed). Development: `data/round-3-dev.json`. **Rounds 1 and 2** are kept as they were run in
+`data/round-1/` and `data/round-2/`. The live page re-judges every claim of every round in your tab; a failed claim stays
+on it in red.
 
 ```powershell
 node --test test/*.test.mjs               # every kernel, the page build, the ship gate
 node scripts/seal.mjs --check             # nothing sealed has changed
-node scripts/sealed-run.mjs all           # round 2's primary (9 jobs in parallel; data/run.json)
-WE_CONFIG=data/sealed-config-frozen.json node scripts/sealed-run.mjs all   # the frozen comparable (bash)
+node scripts/sealed-run.mjs all           # round 3's primary (9 jobs in parallel; data/run.json)
+WE_CONFIG=data/sealed-config-r2design.json node scripts/sealed-run.mjs all   # the ablation arm (bash)
+WE_CONFIG=data/sealed-config-frozen.json node scripts/sealed-run.mjs all     # the frozen comparable (bash)
+node scripts/time-w3.mjs chrome yard       # W3: the live page's own timing control, Chrome, headless, throwaway profile
 node scripts/gates.mjs --witness <witness.mjs>   # the mutation gate, every kernel
 node scripts/make-page.mjs                # rebuild index.html (CI demands it is the build)
 ```

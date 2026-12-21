@@ -1,6 +1,6 @@
 {
- "v": "world-engine-published/2",
+ "v": "world-engine-published/3",
  "run": true,
- "round": 2,
- "note": "round 2 results published: the fresh primary data/run.json is the verdict; data/run-frozen.json is the frozen comparable; round 1 kept in data/round-1/"
+ "round": 3,
+ "note": "round 3 results published: the fresh primary data/run.json is the verdict; data/run-r2design.json is the ablation arm; data/run-frozen.json is the frozen comparable; rounds 1 and 2 kept in data/round-1/ and data/round-2/"
 }

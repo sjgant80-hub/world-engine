@@ -44,7 +44,7 @@ table.t{border-collapse:collapse;width:100%;font-size:13px;margin-bottom:14px}.s
   <div class="wrap">
     <p class="eyebrow">AI Native Solutions · World Engine</p>
     <h1>An AI that <em>imagines</em> what happens next.</h1>
-    <p class="sub">Give it your world. It learns how actions change that world, then plans inside its own head, in your browser. Nothing leaves the tab.</p>
+    <p class="sub">Give it your world. It learns how actions change that world and where everything stands, even what its camera cannot see, then plans inside its own head, in your browser. Nothing leaves the tab.</p>
     <div class="cta"><a class="btn primary" href="#glass">Run it now →</a><a class="btn ghost" href="#result">The sealed result</a></div>
   </div>
   <p class="facet" id="facet" aria-live="polite">Sealing now.</p>
@@ -62,7 +62,7 @@ table.t{border-collapse:collapse;width:100%;font-size:13px;margin-bottom:14px}.s
         <div class="we-side">
           <div class="we-step">
             <h3>1 · Your world</h3>
-            <div class="row"><label for="worldPick" class="mut">World</label><select id="worldPick"><option value="warehouse">Warehouse</option><option value="rooms">Two rooms</option><option value="garden">Garden</option><option value="own">My own world…</option></select></div>
+            <div class="row"><label for="worldPick" class="mut">World</label><select id="worldPick"><option value="yard">Yard under the eaves (shade)</option><option value="warehouse">Warehouse</option><option value="rooms">Two rooms</option><option value="garden">Garden</option><option value="own">My own world…</option></select></div>
             <div class="we-own" id="ownBox">
               <label for="mapText" class="mut">Map: # wall · . floor · ~ shade · A agent · c light crate · B heavy block (4 to 10 cells a side)</label>
               <textarea id="mapText" spellcheck="false">########
@@ -83,7 +83,7 @@ heavy: pallet, drum</textarea>
           </div>
           <div class="we-step">
             <h3>2 · Its world model</h3>
-            <div class="row"><button id="loadSealed" class="btn primary" type="button">Load the trained model</button><button id="trainBtn" class="btn ghost" type="button">Train on this world</button><label for="trainSteps" class="mut">steps</label><input id="trainSteps" type="number" min="100" max="6000" step="100" value="1500" style="width:80px"><button id="stopBtn" class="btn ghost" type="button">Stop</button></div>
+            <div class="row"><button id="loadSealed" class="btn primary" type="button">Load the trained model</button><button id="trainBtn" class="btn ghost" type="button">Train on this world</button><label for="trainDesign" class="mut">learn</label><select id="trainDesign"><option value="both">the agent and every box (round 3)</option><option value="agent">the agent only (round 2, faster)</option></select><label for="trainSteps" class="mut">steps</label><input id="trainSteps" type="number" min="100" max="6000" step="100" value="1500" style="width:80px"><button id="stopBtn" class="btn ghost" type="button">Stop</button></div>
             <canvas id="lossChart" width="420" height="90" aria-label="Training loss"></canvas>
             <p class="we-out" id="trainOut" aria-live="polite">Load the model trained on this world, or train a fresh one here.</p>
           </div>
@@ -108,7 +108,7 @@ heavy: pallet, drum</textarea>
 
 <section class="pad" id="result">
   <div class="wrap">
-    <p class="kline reveal">The sealed result · round 2</p>
+    <p class="kline reveal">The sealed result · round 3</p>
     <h2 class="claim reveal">Three fresh seeds, a world it was never tuned on. <b>Every number re-derived here.</b></h2>
     <div class="stats" id="receipts">Sealing now.</div>
   </div>

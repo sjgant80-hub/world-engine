@@ -1,19 +1,19 @@
 {
  "witness": "v0.6",
- "total": 821,
- "killed": 703,
+ "total": 893,
+ "killed": 768,
  "clean": true,
  "files": {
   "src/world.mjs": {
-   "total": 196,
-   "killed": 178,
+   "total": 200,
+   "killed": 182,
    "ignored": 18,
    "clean": true
   },
   "src/predictor.mjs": {
-   "total": 164,
-   "killed": 142,
-   "ignored": 22,
+   "total": 220,
+   "killed": 192,
+   "ignored": 28,
    "clean": true
   },
   "src/planner.mjs": {
@@ -23,9 +23,9 @@
    "clean": true
   },
   "src/claims.mjs": {
-   "total": 38,
-   "killed": 38,
-   "ignored": 0,
+   "total": 50,
+   "killed": 49,
+   "ignored": 1,
    "clean": true
   },
   "src/brochure.mjs": {

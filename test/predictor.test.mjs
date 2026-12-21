@@ -367,3 +367,17 @@ test('round 3 · shade travels in a bundle; a bundle without it still loads; a b
   assert.equal(P.fromBundle({ ...b, world: { ...b.world, shade: [1, 0] } }), null); assert.equal(P.fromBundle({ ...b, world: { ...b.world, shade: 'x' } }), null);
   assert.equal(P.worldFromJSON({ ...b.world, shade: null }), null);
 });
+
+test('round 3 · the factor step at its edges: no split trains as round 2 did; a spread set of two still spreads', async () => {
+  const { epGrid } = await import('../src/jepa.mjs');
+  // a model with no split takes round 2's joint step: train()'s first logged loss is latentStep's, to the bit
+  const plain = P.newWorldModel(m, 'image', 8, TINY), log = await P.train(be, plain, m, { steps: 1, batch: 4, slices: 4, seed: 8, slow: 0.3 }, {});
+  const direct = await P.latentStep(be, P.newWorldModel(m, 'image', 8, TINY), m, mulberry32(8 * 7919 + 13), { batch: 4, lambda: 0.02, slices: 4, slow: 0.3, grid: epGrid(), stage: 'joint' });
+  assert.deepEqual([log[0].loss, log[0].inv, log[0].sig, log[0].slow], [direct.loss, direct.inv, direct.sig, direct.slow]);
+  // two room-grouped and two fresh stretches: each half is spread over its two (a set of two is the smallest that spreads)
+  const cfg = { ...TINY, factor: 2, twin: true, group: 2, mix: 0.5 }, model = P.newWorldModel(m, 'image', 9, cfg);
+  const r = await P.factorStep(be, model, m, W.seeded(3), { batch: 4, lambda: 0.02, slices: 4, slow: 0.3, grid: epGrid() });
+  assert.ok(r.sig > 0, 'SIGReg ran on both halves'); assert.ok(Math.abs(r.objective - (r.loss - r.slow) * 6 - r.slow) < 1e-9, 'six spread terms: two halves × three time steps');
+  const one = P.newWorldModel(m, 'image', 9, { ...cfg, group: 1, mix: 0.75 }), r1 = await P.factorStep(be, one, m, W.seeded(3), { batch: 4, lambda: 0.02, slices: 4, slow: 0.3, grid: epGrid() });
+  assert.ok(Math.abs(r1.objective - (r1.loss - r1.slow) * 3 - r1.slow) < 1e-9, 'one room-grouped stretch: the agent half has nothing to spread, three terms');
+});

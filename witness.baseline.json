@@ -627,5 +627,68 @@
   "mutation": "< → <=",
   "snippet": "for (let r = 0; r < n * C; r++) if (cache.on[r]) { const b = Math.floor(r / C); dC.set(dPo",
   "reason": "equivalent (round 2): the extra iteration (index = length) reads undefined and writes one past the end of a typed array, which JavaScript drops; every in-range element is computed exactly as before (r = n·C: cache.on[n·C] is undefined, so nothing is set)"
+ },
+ {
+  "source": "claims.mjs",
+  "line": 95,
+  "mutation": ">= → >",
+  "snippet": "export function roundOf(run) { const r = get(get(run, 'config'), 'round'); return Number.i",
+  "reason": "r >= 1 ? r : 1 against r > 1 ? r : 1: they differ only at r = 1, where both return 1; the value is identical."
+ },
+ {
+  "source": "world.mjs",
+  "line": 194,
+  "mutation": "< → <=",
+  "snippet": "for (let b = 0; b < nBoxes(s); b++) if (s[4 + 2 * b] >= 0 && !shaded(m, s[4 + 2 * b], s[5 ",
+  "reason": "b = nBoxes(s) reads s[4 + 2b], one past the last box: undefined >= 0 is false, so nothing is painted; the frame is identical (round 2 baselined the same loop before shade was added to its condition)."
+ },
+ {
+  "source": "predictor.mjs",
+  "line": 121,
+  "mutation": "> → >=",
+  "snippet": "function factorDims(f, k) { return Number.isInteger(f) && f > 0 && f < k ? f : 0; }",
+  "reason": "f >= 0 differs from f > 0 only at f = 0, where both return 0 (the mutant returns f, which is 0)."
+ },
+ {
+  "source": "predictor.mjs",
+  "line": 218,
+  "mutation": "> → >=",
+  "snippet": "const fresh = Math.max(0, Math.min(B, Math.round(B * (model.mix > 0 ? model.mix : 0))));",
+  "reason": "mix >= 0 differs from mix > 0 only at mix = 0, where both give 0; a negative mix gives 0 either way."
+ },
+ {
+  "source": "predictor.mjs",
+  "line": 219,
+  "mutation": "> → >=",
+  "snippet": "const cross = Math.max(0, Math.min(B - fresh, Math.round(B * (model.cross > 0 ? model.cros",
+  "reason": "cross >= 0 differs from cross > 0 only at cross = 0, where both give 0; a negative cross gives 0 either way."
+ },
+ {
+  "source": "predictor.mjs",
+  "line": 90,
+  "mutation": "< → <=",
+  "snippet": "for (let i = 0; i < n; i++) { da.set(dz.subarray(i * (ka + kl), i * (ka + kl) + ka), i * k",
+  "reason": "i = n takes an empty subarray of dz (it starts at its end) and sets it at offset n·ka, the end of da: an empty set at the end is allowed and changes nothing; the same for dl."
+ },
+ {
+  "source": "predictor.mjs",
+  "line": 222,
+  "mutation": "< → <=",
+  "snippet": "const zbar = new Float32Array(n); for (let i = 0; i < n; i++) zbar[i] = 0.5 * (blk(0)[i] +",
+  "reason": "i = n writes zbar[n], past the end of a typed array: the write is dropped and every value is as before."
+ },
+ {
+  "source": "predictor.mjs",
+  "line": 227,
+  "mutation": "< → <=",
+  "snippet": "const cut = (views, items, a, w) => { const Z = new Float32Array(views.length * items.leng",
+  "reason": "j = w writes the next row's first slot (or past the end of Z for the last row); that slot is written again, with its own value, when its row is cut, since rows and views are cut in order: Z is identical."
+ },
+ {
+  "source": "predictor.mjs",
+  "line": 240,
+  "mutation": "< → <=",
+  "snippet": "for (let i = 0; i < n; i++) dP[0][i] += back2[i];",
+  "reason": "i = n adds undefined into dP[0][n], past the end of a typed array: the write is dropped and every value is as before."
  }
 ]

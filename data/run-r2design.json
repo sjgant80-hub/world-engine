@@ -1,0 +1,1037 @@
+{
+ "v": "world-engine-run/3",
+ "arm": "r2design",
+ "design": "round 2 design, unchanged (the ablation arm): one encoder per model, batches grouped 16 stretches to a room, batch 32",
+ "seal": "fd1553ee801901f0702e10c58c6b7a01a30610f732cc08b99289e0cc0fb6cf47",
+ "sealFiles": {
+  "src/align.mjs": "97564b40d2dcdcc1341d1400d2cc5a85e23b1ce963812528a2e4459a51bb9bb0",
+  "src/brochure.mjs": "29599f09d3f32029f2120cc9dd55e05705314253b15de6ce8d9afa252978828a",
+  "src/claims.mjs": "c42e6b2ee9c554c1944f61faa35546f64a4f5dffd8c4bed810aefd38f68946b5",
+  "src/jepa.mjs": "997b278f6f51775b6928b8aafffd1d599a8c32d2cbbf7e05ac6211625723e385",
+  "src/kernel.mjs": "6efe352716e1e150d3f25d16f3beb3f6e5f482f941e49290a3a47adea76d2775",
+  "src/nn.mjs": "918c87c899932c5105f7553e99abb491f137416dc5fc537603b4fbf7565c041a",
+  "src/planner.mjs": "7ff37cff579f9f2c61d5c16ba23010986ebc3851441813c75d30b1aff7edb332",
+  "src/predictor.mjs": "d69bc011409cd32064e389167e63c66ae5dab2e6cfd5cd81e079dfe23f5786d4",
+  "src/world.mjs": "166169f3c6e5556d52fe2298f45f38b22a6577e3c7342b1d7399e21d56502ae6",
+  "CLAIMS.md": "e283792ae2bc0e2cfab208e93121d90da5fa154a45b81145e25c90afddf27540",
+  "data/sealed-config.json": "d23b4db5cf95d625c5ed778351643460fff942ee535a5d18ca7e3a3c8dcde664",
+  "data/sealed-config-r2design.json": "2b0599afab39b051728b458b9badc4aff4418f304dbe47dee8cc0b9c863b471a",
+  "data/sealed-config-frozen.json": "8a8643cc8c8141c58580551bc5d7dc33cc60196a4e97e91692bab61d91a2398f",
+  "scripts/sealed-run.mjs": "7911719ab51e3234b0e15905648f7d5f6122bcc770c831611c50fb25654acae1",
+  "scripts/cpu-fast.mjs": "f181a9bb993eafb9ce3e29fe1c2eebda8879a8ec04802060d41110400da765c7",
+  "page/cem-gpu.js": "ba1ed3a9d4b04c88adae20c1fca15013fab7cd9d89b95e734555c88495191671"
+ },
+ "configFile": "data/sealed-config-r2design.json",
+ "config": {
+  "v": "world-engine-sealed-config/3",
+  "name": "r2design",
+  "runFile": "data/run-r2design.json",
+  "kinds": [
+   "image",
+   "text"
+  ],
+  "design": "round 2 design, unchanged (the ablation arm): one encoder per model, batches grouped 16 stretches to a room, batch 32",
+  "round": 3,
+  "seeds": [
+   7101,
+   7202,
+   7303
+  ],
+  "plan": {
+   "N": 256,
+   "H": 8,
+   "iters": 3,
+   "elites": 24,
+   "alpha": 0.75,
+   "early": 0.02
+  },
+  "budget": 24,
+  "episodes": 40,
+  "minDist": 3,
+  "maxDist": 9,
+  "heldOut": 300,
+  "nVal": 300,
+  "nTest": 300,
+  "rotationK": 16,
+  "episodeSalt": 41,
+  "stateSalt": 43,
+  "heldOutSalt": 47,
+  "viewSalt": 53,
+  "world": "yard",
+  "note": "round 3 ablation arm (reported, no bar): round 2 design on round 3 fresh world, seeds and salts; the yard is the richer world of the brief candidate (shade, four boxes), so this arm is also the candidate alone",
+  "model": {
+   "hidden": 256,
+   "feat": 64,
+   "projHidden": 64,
+   "k": 32,
+   "embDim": 12,
+   "predHidden": 128,
+   "pixHidden": 256,
+   "standardize": true,
+   "patch": true,
+   "patchDim": 8,
+   "group": 16,
+   "clauses": true,
+   "clauseLen": 16,
+   "clauseHidden": 64,
+   "clauseDim": 32
+  },
+  "train": {
+   "steps": 3000,
+   "batch": 32,
+   "lr": 0.001,
+   "lambda": 0.02,
+   "slices": 32,
+   "slow": 0.3
+  }
+ },
+ "backend": "node cpu (scripts/cpu-fast.mjs)",
+ "at": "2026-12-21T14:55:30.755Z",
+ "seeds": [
+  {
+   "seed": 7101,
+   "w1": {
+    "trained": 0.022355903089498263,
+    "copy": 0.10005006443293707,
+    "random": 1.1662850890416798,
+    "shuffled": 0.18517282640645003,
+    "variance": 0.704443433392286,
+    "n": 300
+   },
+   "w1text": {
+    "trained": 0.057788153693613974,
+    "copy": 0.11647592699702504,
+    "random": 1.2407785427231262,
+    "shuffled": 0.14648282378044244,
+    "variance": 0.6339651866882555,
+    "n": 300
+   },
+   "pixelError": null,
+   "w2": {
+    "latent": {
+     "success": 33,
+     "n": 40
+    },
+    "pixel": null,
+    "randomWalk": {
+     "success": 5,
+     "n": 40
+    },
+    "episodes": [
+     {
+      "dist": 4,
+      "latent": true,
+      "latentSteps": 4,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": true,
+      "latentSteps": 4,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": true,
+      "latentSteps": 4,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": true,
+      "latentSteps": 4,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": true,
+      "latentSteps": 5,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": true,
+      "latentSteps": 8,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": true,
+      "latentSteps": 6,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": true,
+      "latentSteps": 6,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": true,
+      "latentSteps": 8,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": true,
+      "latentSteps": 6,
+      "pixel": null
+     },
+     {
+      "dist": 9,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 5,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": true,
+      "latentSteps": 6,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": true,
+      "latentSteps": 9,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": true,
+      "latentSteps": 5,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": true,
+      "latentSteps": 5,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 3,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": true,
+      "latentSteps": 5,
+      "pixel": null
+     },
+     {
+      "dist": 8,
+      "latent": true,
+      "latentSteps": 12,
+      "pixel": null
+     },
+     {
+      "dist": 7,
+      "latent": true,
+      "latentSteps": 7,
+      "pixel": null
+     },
+     {
+      "dist": 9,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": true,
+      "latentSteps": 4,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": true,
+      "latentSteps": 4,
+      "pixel": null
+     },
+     {
+      "dist": 7,
+      "latent": true,
+      "latentSteps": 12,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": true,
+      "latentSteps": 6,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": true,
+      "latentSteps": 6,
+      "pixel": null
+     },
+     {
+      "dist": 7,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": true,
+      "latentSteps": 7,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": true,
+      "latentSteps": 5,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": true,
+      "latentSteps": 5,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 4,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 3,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 4,
+      "pixel": null
+     },
+     {
+      "dist": 7,
+      "latent": true,
+      "latentSteps": 8,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": true,
+      "latentSteps": 8,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 3,
+      "pixel": null
+     }
+    ]
+   },
+   "cpuMsPerPlan": {
+    "latent": 142.02574762356565,
+    "pixel": null
+   },
+   "w4": {
+    "trained": {
+     "residual": 0.47921560941226743,
+     "r1": 0.06333333333333334,
+     "r5": 0.2733333333333333,
+     "mutual": 0.5050000000000002,
+     "k": 16
+    },
+    "untrained": {
+     "residual": 0.9823397959518703,
+     "r1": 0.006666666666666667,
+     "r5": 0.016666666666666666,
+     "mutual": 0.034999999999999955,
+     "k": 16
+    },
+    "chance": 0.0033333333333333335,
+    "carries": {
+     "image": {
+      "agent": 0.5343937159399773,
+      "agentXY": 0.982457798542715,
+      "boxes": -0.11905927050368192,
+      "seen": -0.11716311841594362,
+      "boxXY": -0.11629044780213937
+     },
+     "text": {
+      "agent": 0.35555643865102593,
+      "agentXY": 0.5524852368746861,
+      "boxes": -0.06553942413155434,
+      "seen": -0.06610193240931972,
+      "boxXY": -0.08579341798980855
+     }
+    }
+   },
+   "minutes": {
+    "image": 6.499583333333334,
+    "text": 3.9148666666666667,
+    "pixel": null
+   }
+  },
+  {
+   "seed": 7202,
+   "w1": {
+    "trained": 0.03404847271671547,
+    "copy": 0.021656906226564382,
+    "random": 0.4209816034176554,
+    "shuffled": 0.03487272920173081,
+    "variance": 0.19657768372778647,
+    "n": 300
+   },
+   "w1text": {
+    "trained": 0.025770116166338185,
+    "copy": 0.12345363309998196,
+    "random": 1.2004880955800155,
+    "shuffled": 0.08417719710258528,
+    "variance": 0.6757303717102738,
+    "n": 300
+   },
+   "pixelError": null,
+   "w2": {
+    "latent": {
+     "success": 1,
+     "n": 40
+    },
+    "pixel": null,
+    "randomWalk": {
+     "success": 7,
+     "n": 40
+    },
+    "episodes": [
+     {
+      "dist": 8,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 7,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 7,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 8,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 7,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 7,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 8,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 8,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 7,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 7,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": true,
+      "latentSteps": 9,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     }
+    ]
+   },
+   "cpuMsPerPlan": {
+    "latent": 150.35826118437518,
+    "pixel": null
+   },
+   "w4": {
+    "trained": {
+     "residual": 1.1097352384072483,
+     "r1": 0.006666666666666667,
+     "r5": 0.016666666666666666,
+     "mutual": 0.027666666666666635,
+     "k": 16
+    },
+    "untrained": {
+     "residual": 0.9408994303805692,
+     "r1": 0.006666666666666667,
+     "r5": 0.043333333333333335,
+     "mutual": 0.04233333333333325,
+     "k": 16
+    },
+    "chance": 0.0033333333333333335,
+    "carries": {
+     "image": {
+      "agent": -0.13377456124497256,
+      "agentXY": -0.13217358941774027,
+      "boxes": 0.15100040824690864,
+      "seen": 0.23125761634770758,
+      "boxXY": -0.00995309093724872
+     },
+     "text": {
+      "agent": 0.26664234214684757,
+      "agentXY": 0.7209994431370153,
+      "boxes": -0.08126174322446977,
+      "seen": -0.07513290147463958,
+      "boxXY": 0.04396056454935948
+     }
+    }
+   },
+   "minutes": {
+    "image": 7.518116666666667,
+    "text": 4.010683333333334,
+    "pixel": null
+   }
+  },
+  {
+   "seed": 7303,
+   "w1": {
+    "trained": 0.022116224222648813,
+    "copy": 0.11672410380679707,
+    "random": 1.2696531778497975,
+    "shuffled": 0.18929365402258275,
+    "variance": 0.6632601419336738,
+    "n": 300
+   },
+   "w1text": {
+    "trained": 0.056901761800546624,
+    "copy": 0.12220374168511972,
+    "random": 1.256851786710831,
+    "shuffled": 0.18567084828250033,
+    "variance": 0.6217552335885991,
+    "n": 300
+   },
+   "pixelError": null,
+   "w2": {
+    "latent": {
+     "success": 30,
+     "n": 40
+    },
+    "pixel": null,
+    "randomWalk": {
+     "success": 9,
+     "n": 40
+    },
+    "episodes": [
+     {
+      "dist": 6,
+      "latent": true,
+      "latentSteps": 6,
+      "pixel": null
+     },
+     {
+      "dist": 8,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": true,
+      "latentSteps": 4,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 4,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": true,
+      "latentSteps": 15,
+      "pixel": null
+     },
+     {
+      "dist": 7,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 7,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 3,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 3,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": true,
+      "latentSteps": 4,
+      "pixel": null
+     },
+     {
+      "dist": 8,
+      "latent": true,
+      "latentSteps": 12,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 3,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 3,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 6,
+      "pixel": null
+     },
+     {
+      "dist": 7,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 8,
+      "latent": true,
+      "latentSteps": 4,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 3,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": true,
+      "latentSteps": 6,
+      "pixel": null
+     },
+     {
+      "dist": 9,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 3,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 3,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 3,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": true,
+      "latentSteps": 4,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 4,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 3,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 3,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 4,
+      "pixel": null
+     },
+     {
+      "dist": 3,
+      "latent": true,
+      "latentSteps": 3,
+      "pixel": null
+     },
+     {
+      "dist": 4,
+      "latent": true,
+      "latentSteps": 4,
+      "pixel": null
+     },
+     {
+      "dist": 7,
+      "latent": true,
+      "latentSteps": 7,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": true,
+      "latentSteps": 10,
+      "pixel": null
+     },
+     {
+      "dist": 9,
+      "latent": true,
+      "latentSteps": 3,
+      "pixel": null
+     },
+     {
+      "dist": 7,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     },
+     {
+      "dist": 6,
+      "latent": true,
+      "latentSteps": 6,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": true,
+      "latentSteps": 7,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": true,
+      "latentSteps": 6,
+      "pixel": null
+     },
+     {
+      "dist": 5,
+      "latent": false,
+      "latentSteps": 24,
+      "pixel": null
+     }
+    ]
+   },
+   "cpuMsPerPlan": {
+    "latent": 124.13323113895851,
+    "pixel": null
+   },
+   "w4": {
+    "trained": {
+     "residual": 0.7366714698575162,
+     "r1": 0.04,
+     "r5": 0.19666666666666666,
+     "mutual": 0.3776666666666666,
+     "k": 16
+    },
+    "untrained": {
+     "residual": 0.9643054644570879,
+     "r1": 0.006666666666666667,
+     "r5": 0.043333333333333335,
+     "mutual": 0.03933333333333326,
+     "k": 16
+    },
+    "chance": 0.0033333333333333335,
+    "carries": {
+     "image": {
+      "agent": 0.4244438372761289,
+      "agentXY": 0.9634077142933523,
+      "boxes": -0.07250941728137117,
+      "seen": -0.07492036853459694,
+      "boxXY": -0.06109591383455859
+     },
+     "text": {
+      "agent": 0.1909495100104508,
+      "agentXY": 0.4501157802822312,
+      "boxes": -0.0617433325863066,
+      "seen": -0.057921817612380355,
+      "boxXY": 0.2864405365201246
+     }
+    }
+   },
+   "minutes": {
+    "image": 6.64795,
+    "text": 3.875583333333333,
+    "pixel": null
+   }
+  }
+ ]
+}
