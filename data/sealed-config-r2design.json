@@ -1,0 +1,63 @@
+{
+ "v": "world-engine-sealed-config/3",
+ "name": "r2design",
+ "runFile": "data/run-r2design.json",
+ "kinds": [
+  "image",
+  "text"
+ ],
+ "design": "round 2 design, unchanged (the ablation arm): one encoder per model, batches grouped 16 stretches to a room, batch 32",
+ "round": 3,
+ "seeds": [
+  7101,
+  7202,
+  7303
+ ],
+ "plan": {
+  "N": 256,
+  "H": 8,
+  "iters": 3,
+  "elites": 24,
+  "alpha": 0.75,
+  "early": 0.02
+ },
+ "budget": 24,
+ "episodes": 40,
+ "minDist": 3,
+ "maxDist": 9,
+ "heldOut": 300,
+ "nVal": 300,
+ "nTest": 300,
+ "rotationK": 16,
+ "episodeSalt": 41,
+ "stateSalt": 43,
+ "heldOutSalt": 47,
+ "viewSalt": 53,
+ "world": "yard",
+ "note": "round 3 ablation arm (reported, no bar): round 2 design on round 3 fresh world, seeds and salts; the yard is the richer world of the brief candidate (shade, four boxes), so this arm is also the candidate alone",
+ "model": {
+  "hidden": 256,
+  "feat": 64,
+  "projHidden": 64,
+  "k": 32,
+  "embDim": 12,
+  "predHidden": 128,
+  "pixHidden": 256,
+  "standardize": true,
+  "patch": true,
+  "patchDim": 8,
+  "group": 16,
+  "clauses": true,
+  "clauseLen": 16,
+  "clauseHidden": 64,
+  "clauseDim": 32
+ },
+ "train": {
+  "steps": 3000,
+  "batch": 32,
+  "lr": 0.001,
+  "lambda": 0.02,
+  "slices": 32,
+  "slow": 0.3
+ }
+}

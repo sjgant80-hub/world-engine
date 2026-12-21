@@ -57,14 +57,14 @@ table.t{border-collapse:collapse;width:100%;font-size:13px;margin-bottom:14px}.s
         <div class="we-stage">
           <canvas id="world" width="560" height="560" aria-label="The grid world. Click a floor cell to set the goal."></canvas>
           <div class="we-hud" aria-live="polite"><span>engine <b id="hudBackend">starting</b></span><span>model <b id="hudModel">none</b></span><span>last plan <b id="hudPlan">–</b></span><span>futures imagined <b id="hudFutures">0</b></span></div>
-          <div class="legend"><span><i style="background:#49e8c8"></i>agent</span><span><i style="background:#f9cc33"></i>light crate (slides)</span><span><i style="background:#c0472f"></i>heavy block (needs a run-up)</span><span><i style="background:#ffcf6a;border-radius:50%"></i>goal</span><span><i style="background:rgba(255,207,106,.5)"></i>futures it imagined</span></div>
+          <div class="legend"><span><i style="background:#49e8c8"></i>agent</span><span><i style="background:#f9cc33"></i>light crate (slides)</span><span><i style="background:#c0472f"></i>heavy block (needs a run-up)</span><span><i style="background:#123b24;outline:1px dashed #f9cc33"></i>shade (the camera cannot see a box in it; the sentence still names it)</span><span><i style="background:#ffcf6a;border-radius:50%"></i>goal</span><span><i style="background:rgba(255,207,106,.5)"></i>futures it imagined</span></div>
         </div>
         <div class="we-side">
           <div class="we-step">
             <h3>1 · Your world</h3>
             <div class="row"><label for="worldPick" class="mut">World</label><select id="worldPick"><option value="warehouse">Warehouse</option><option value="rooms">Two rooms</option><option value="garden">Garden</option><option value="own">My own world…</option></select></div>
             <div class="we-own" id="ownBox">
-              <label for="mapText" class="mut">Map: # wall · . floor · A agent · c light crate · B heavy block (4 to 10 cells a side)</label>
+              <label for="mapText" class="mut">Map: # wall · . floor · ~ shade · A agent · c light crate · B heavy block (4 to 10 cells a side)</label>
               <textarea id="mapText" spellcheck="false">########
 #A..#..#
 #.c....#

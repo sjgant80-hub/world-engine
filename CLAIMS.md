@@ -4,6 +4,86 @@ This file is committed, with the seal (`SEAL.json`), before a run is made. The v
 from the recorded run (`data/run.json`, and `data/speed.json` for W3), and the bars in that file are the bars below. A claim
 that fails stays on the page, failed, in red. No bar is moved after a run, and no bar moved between rounds.
 
+# Round 3 (registered before the round-3 run)
+
+## What round 2 left red, and its measured cause
+
+W1–W4 passed in round 2. The ledger kept one red: **neither world model carries the box layout** (linear read-out R² below 0
+in every seed, image and text), so text → image retrieval of the exact state stayed at R@1 3.0 / 5.3 / 3.3%.
+
+## What round 3's development measured (warehouse and a shaded warehouse only; never the sealed maps)
+
+1. **The cause is the batch, not the world.** SIGReg spreads the latent only by what DIFFERS inside a batch. Round 2 grouped 16
+   stretches to a room, so only the agent differed: the encoder carried the agent (image R² 0.73) and no boxes (−0.16). Batches of
+   fresh rooms did the mirror image: boxes carried (0.29), the agent lost (−0.14), planning 1 goal of 16.
+2. **The brief's candidate, a richer world alone, does not fix it.** With shade (floor where the camera cannot see a box; the
+   sentence still names it) and round 2's training, the image carried the agent (0.59) and no boxes (−0.09).
+3. **One encoder split in two halves carries both only weakly** (image agent 0.03–0.09, boxes 0.09–0.15; text nothing): the
+   halves compete for one backbone. Holding halves equal across shared-factor views, and extra "same room / same agent" views,
+   pulled the halves to one point (training collapsed); dropped.
+4. **SIGReg collapses below about 32 stretches per spread set** (round 2's own step at batch 16 included): a split needs batch 64.
+5. **Text carries the box layout as COORDINATES, not as filled cells.** Where rooms vary freely, the text model's box coordinates
+   read out at R² 0.27–0.29 while "which cells are full" stays below 0; agent groups of 16 starve it. A text reader that writes
+   each clause onto a learned map of cells did not change that; dropped.
+6. **Twin encoders carry both, in both models** (two seeds): image agent 0.61 / 0.48, boxes 0.25 / 0.19 (cells; 0.32 of the boxes
+   it can see in the shaded world); text agent 0.42 / 0.20 (cells; coordinates 0.58 / 0.47), boxes 0.28 / 0.27 (coordinates).
+   Planning 5 / 16 and 7 / 16 (round 2's design there: 10 / 16). Retrieval through one rotation R@1 6.3 / 5.3% (round 2's
+   design: 9.3% on one dev seed): the two models now carry the boxes in different forms.
+
+## What round 3 changes (the substrate: the views each half of the latent is trained on)
+
+**Twin encoders, each spread by its own view of the world** (`factorStep`, `makeTwinEncoder` in `src/predictor.mjs`). Each world
+model (image and text alike) has an AGENT encoder (the first 16 latent dimensions) and a ROOM encoder (the other 16). A batch of 64
+stretches is half room-grouped (16 to a room: only the agent differs) and half fresh rooms. The agent encoder is spread (SIGReg)
+over the room-grouped stretches; the room encoder over the fresh ones; both hold each state's two views together, and the
+predictor's imagined next state is one more view in both. The predictor, the planner, the pixel baseline and W1–W4's measures
+are round 2's. The two models are still trained apart.
+
+**A richer world** (`src/world.mjs`): shade cells (`~` in a map). A box standing in shade is invisible to the camera and named by
+the sentence; the agent is always seen. The fresh primary is a shaded map, so the image and the sentence are genuinely different
+observations of one state.
+
+## The runs
+
+**The primary (the verdict): fresh.** The yard map (8 shade cells, three light crates and one heavy block), never trained, tuned
+or sealed on; model seeds 7101, 7202, 7303 and data salts 41/43/47/53, never used. `data/sealed-config.json`, record `data/run.json`.
+
+**The ablation arm (reported, no bar): round 2's design on the same fresh world, seeds and salts** (image and text models). The
+yard is a richer world, so this arm is also the brief's candidate alone. `data/sealed-config-r2design.json`, `data/run-r2design.json`.
+
+**The frozen comparable (secondary, reported, not the verdict):** round 2's sealed primary (garden map, seeds 6101/6202/6303, salts
+23/29/31/37) with round 3's design. `data/sealed-config-frozen.json`, `data/run-frozen.json`.
+
+Everything not named above is round 2's design: CEM 256 × 8 × 3, 24 elites, a 24-step budget, 40 episodes per seed, goals 3 to 9
+moves away, 300 held-out transitions, W4 on 300 validation and 300 test states, whitened features, k = 16, 3000 steps. The pixel
+baseline trains with the same batch (64) and steps.
+
+## The claims
+
+**W1–W4: round 2's four claims, the same wording, the same bars** (above, under Round 2).
+
+**W3, the protocol for round 3, named before the timing:** the live page, its own "Time both planners here" control (one warm-up
+plan, then the median of 9), the yard model, in **Google Chrome** (the builder's browser) in a fresh, throwaway profile, headless,
+driven over the DevTools protocol (`scripts/time-w3.mjs`). At least 10×. Reported, no bar: the browser's empty GPU round-trip and
+how busy the machine was.
+
+**W5 · Both world models carry the box layout, and still the agent** (the ledger's red). For the image model AND the text model,
+in every seed: the box layout read out linearly from the encoder's features (ridge fitted on the 300 validation states, R² on the
+300 test states) at R² ≥ 0.15, AND the agent at R² ≥ 0.3. Each is read in its two natural forms and the better counts: which cells
+are full (for the image, the cells it can see) or the coordinates (each box's column and row, sorted per kind; the agent's).
+Round 2's sealed run read the same way (`data/round-2/carries-r3-readout.json`): image boxes −0.074 / −0.068 / −0.048 (the better
+form), text boxes −0.083 / −0.002 / 0.302 (coordinates in its third seed): round 2 fails W5.
+
+**W6 · One rotation finds the exact state twice as often as round 2.** Text → image R@1 through W4's rotation at least twice round
+2's sealed mean (3.0 / 5.3 / 3.3% → bar 7.8%), in every seed.
+
+The bars of W5 and W6 were set after development on the warehouse maps and before anything was run on the yard.
+
+## Reported, no bar
+
+Every read-out in both forms, the box layout under shade, the ablation arm and the frozen comparable in full, W1's baselines, the
+random walk, CPU time per plan.
+
 # Round 2 (registered before the round-2 run)
 
 ## What round 1 left red, and its measured cause

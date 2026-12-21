@@ -7,6 +7,7 @@ import { mulberry32 } from '../src/kernel.mjs';
 
 const m = W.parseMap('######\n#Ac..#\n#....#\n#B...#\n#....#\n######');
 const TINY = { hidden: 12, feat: 8, projHidden: 8, k: 4, embDim: 3, predHidden: 6, pixHidden: 5, patchDim: 2, group: 2 };
+const GOLD_FACTOR = 'e828cd612352d30a', GOLD_FACTOR_TEXT = 'b2f92cf31d2533f3', GOLD_FACTOR_SOLO = 'c34f7a46c6fe73f0';
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol * Math.max(1, Math.abs(a), Math.abs(b)), `${msg || ''} ${a} vs ${b}`);
 
 test('standardize: zero mean, unit spread; a flat frame stays finite', () => {
@@ -289,4 +290,80 @@ test('round 2 · the clause reader exactly: rows never leak into each other; pad
   const big = W.parseMap('########\n#A..c..#\n#......#\n#..B...#\n#......#\n#..c...#\n#......#\n########');
   const b = P.transitionBatch(big, P.newWorldModel(big, 'image', 1, { ...TINY, group: 4, cross: 0.25, mix: 0.25 }), 16, W.seeded(4));
   assert.equal(h([b.chains.map((c) => c.states.map((s) => Array.from(s))), Array.from(b.a0), Array.from(b.a1)]), '89e209f4450ca416', 'golden: rooms, then agents, then fresh rooms, each where it belongs');
+});
+
+test('round 3 · factor dims: a split only when both halves have a dimension', () => {
+  assert.equal(P.factorDims(2, 4), 2); assert.equal(P.factorDims(1, 4), 1); assert.equal(P.factorDims(3, 4), 3);
+  for (const f of [0, 4, 5, -1, 1.5, '2', null, undefined, NaN]) assert.equal(P.factorDims(f, 4), 0, String(f));
+  assert.equal(P.newWorldModel(m, 'image', 1, TINY).factor, 0, 'off by default');
+  assert.equal(P.newWorldModel(m, 'image', 1, { ...TINY, factor: 2 }).factor, 2); assert.equal(P.newWorldModel(m, 'text', 1, { ...TINY, factor: 2 }).factor, 2);
+  assert.equal(P.newWorldModel(m, 'image', 1, { ...TINY, factor: 4 }).factor, 0);
+});
+
+test('round 3 · the twin encoder: two encoders side by side, each its own slice of the latent and the features', async () => {
+  const tw = P.newWorldModel(m, 'image', 5, { ...TINY, factor: 1, twin: true }), sp = tw.enc.spec;
+  assert.equal(sp.kind, 'twin'); assert.equal(sp.a.kind, 'patch'); assert.equal(sp.a.k, 1); assert.equal(sp.l.k, 3); assert.equal(sp.feat, 16); assert.equal(sp.k, 4); assert.equal(tw.k, 4);
+  assert.equal(P.newWorldModel(m, 'image', 5, { ...TINY, twin: true }).enc.spec.kind, 'patch', 'no split: no twin');
+  const txt = P.newWorldModel(m, 'text', 5, { ...TINY, factor: 3, twin: true, clauses: true, clauseLen: 8, clauseHidden: 6, clauseDim: 5 });
+  assert.equal(txt.enc.spec.a.kind, 'clauses'); assert.equal(txt.enc.spec.l.k, 1);
+  for (const bad of [{ ...sp, feat: 15 }, { ...sp, k: 5 }, { ...sp, l: { ...sp.l, kind: 'clauses' } }, { ...sp, a: sp }, { ...sp, a: null }]) assert.equal(P.buildEncoder(bad, 1), null);
+  const solo = (s, seed) => P.buildEncoder(s, seed), A = solo(sp.a, 5), L = solo(sp.l, 5 * 7 + 3), n = 3, R = W.seeded(2);
+  const X = new Float32Array(n * W.imgDim(m)); for (let i = 0; i < n; i++) X.set(P.observe(m, tw, W.randomState(m, R), R), i * W.imgDim(m));
+  const f = await P.encFwd(be, tw.enc, X, n), fa = await P.encFwd(be, A, X, n), fl = await P.encFwd(be, L, X, n);
+  for (let i = 0; i < n; i++) {
+    assert.deepEqual(Array.from(f.h.slice(i * 16, i * 16 + 8)), Array.from(fa.h.slice(i * 8, i * 8 + 8))); assert.deepEqual(Array.from(f.h.slice(i * 16 + 8, i * 16 + 16)), Array.from(fl.h.slice(i * 8, i * 8 + 8)));
+    assert.deepEqual(Array.from(f.z.slice(i * 4, i * 4 + 1)), Array.from(fa.z.slice(i, i + 1))); assert.deepEqual(Array.from(f.z.slice(i * 4 + 1, i * 4 + 4)), Array.from(fl.z.slice(i * 3, i * 3 + 3)));
+  }
+  assert.deepEqual(Array.from(P.sideBySide(Float32Array.from([1, 2, 3, 4]), 2, Float32Array.from([9, 8]), 1, 2)), [1, 2, 9, 3, 4, 8]);
+  // backward: each encoder gets its slice of dz (finite differences through the whole twin)
+  const ps = P.encParams(tw.enc); assert.equal(ps.length, P.encParams(tw.enc.a).length + P.encParams(tw.enc.l).length);
+  const dz = Float32Array.from({ length: n * 4 }, (_, i) => 0.37 * (i - 6)), obj = async () => { const g = await P.encFwd(be, tw.enc, X, n); let s = 0; for (let i = 0; i < dz.length; i++) s += g.z[i] * dz[i]; return s; };
+  for (const p of ps) p.g.fill(0);
+  await P.encBwd(be, tw.enc, X, f, dz, n);
+  for (const [pi, i] of [[0, 3], [2, 1], [4, 0], [ps.length - 6, 5], [ps.length - 2, 2], [ps.length - 1, 0]]) {
+    const p = ps[pi], j = i % p.w.length, o = p.w[j]; p.w[j] = o + 1e-3; const a = await obj(); p.w[j] = o - 1e-3; const b = await obj(); p.w[j] = o;
+    near(p.g[j], (a - b) / 2e-3, 2e-2, `param ${pi}[${j}]`);
+  }
+  assert.ok(P.encParams(tw.enc.a).some((p) => p.g.some((v) => v !== 0)) && P.encParams(tw.enc.l).some((p) => p.g.some((v) => v !== 0)), 'both encoders learn');
+  // a twin survives a bundle exactly
+  const back = P.fromBundle(JSON.parse(JSON.stringify(P.toBundle(m, tw, {}, null))));
+  assert.equal(back.model.enc.spec.kind, 'twin'); const g = await P.encFwd(be, back.model.enc, X, n); assert.deepEqual(Array.from(g.z), Array.from(f.z));
+});
+
+test('round 3 · the factor step: each half spread by its own stretches; its gradient is the gradient of its objective', async () => {
+  const { epGrid } = await import('../src/jepa.mjs');
+  const cfg = { ...TINY, k: 4, factor: 2, twin: true, group: 4, mix: 0.5 }, opt = { batch: 8, lambda: 0.02, slices: 4, slow: 0.3, grid: epGrid() };
+  const model = P.newWorldModel(m, 'image', 9, cfg), ps = [...P.encParams(model.enc), ...P.mlpParams(model.pred)];
+  const run = async () => { for (const p of ps) p.g.fill(0); return P.factorStep(be, model, m, W.seeded(21), opt); };
+  const r = await run(), grads = ps.map((p) => Float64Array.from(p.g));
+  assert.ok(r.objective > 0 && r.slow > 0 && Number.isFinite(r.loss));
+  for (const [pi, i] of [[0, 2], [1, 0], [3, 4], [P.encParams(model.enc.a).length + 2, 3], [ps.length - 2, 1], [ps.length - 1, 0], [ps.length - 4, 6]]) {
+    const p = ps[pi], j = i % p.w.length, o = p.w[j]; p.w[j] = o + 1e-3; const a = (await run()).objective; p.w[j] = o - 1e-3; const b = (await run()).objective; p.w[j] = o;
+    near(grads[pi][j], (a - b) / 2e-3, 3e-2, `param ${pi}[${j}]`);
+  }
+  // train() takes the factor step when the latent is split, and round 2's step when it is not; golden values pin both
+  const { createHash } = await import('node:crypto'), h = (x) => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 16);
+  const fm = P.newWorldModel(m, 'image', 3, cfg), log = await P.train(be, fm, m, { steps: 3, batch: 8, slices: 4, seed: 3, slow: 0.3 }, {});
+  const plain = P.newWorldModel(m, 'image', 3, { ...cfg, factor: 0 }), log2 = await P.train(be, plain, m, { steps: 3, batch: 8, slices: 4, seed: 3, slow: 0.3 }, {});
+  assert.notDeepEqual(log, log2);
+  assert.equal(h([log, P.encParams(fm.enc).map((p) => Array.from(p.w))]), GOLD_FACTOR, 'golden: three factor steps');
+  const tx = P.newWorldModel(m, 'text', 4, { ...cfg, clauses: true, clauseLen: 8, clauseHidden: 6, clauseDim: 5, mix: 0.25, cross: 0.25 }), lt = await P.train(be, tx, m, { steps: 2, batch: 16, slices: 4, seed: 4, slow: 0.3 }, {});
+  assert.equal(h([lt, P.encParams(tx.enc).map((p) => Array.from(p.w))]), GOLD_FACTOR_TEXT, 'golden: room groups, agent groups and fresh rooms');
+  const solo = P.newWorldModel(m, 'image', 5, { ...TINY, factor: 2, group: 4 }), ls = await P.train(be, solo, m, { steps: 2, batch: 8, slices: 4, seed: 5, slow: 0.3 }, {});
+  assert.equal(h([ls, P.encParams(solo.enc).map((p) => Array.from(p.w))]), GOLD_FACTOR_SOLO, 'golden: one encoder, split; only room groups');
+  // a staged run keeps round 2's stages: its encoder stage is round 2's encoder step, not the factor step
+  const { epGrid: g2 } = await import('../src/jepa.mjs'), sm = P.newWorldModel(m, 'image', 6, cfg), sOpt = { batch: 8, lambda: 0.02, slices: 4, slow: 0.3, grid: g2() };
+  const viaTrain = (await P.train(be, P.newWorldModel(m, 'image', 6, cfg), m, { steps: 2, batch: 8, slices: 4, seed: 6, slow: 0.3, encoderFirst: 0.5 }, {}))[0];
+  const direct = await P.latentStep(be, sm, m, mulberry32(6 * 7919 + 13), { ...sOpt, stage: 'encoder' });
+  assert.deepEqual([viaTrain.loss, viaTrain.inv, viaTrain.sig, viaTrain.slow], [direct.loss, direct.inv, direct.sig, direct.slow]);
+});
+
+test('round 3 · shade travels in a bundle; a bundle without it still loads; a broken one is refused', () => {
+  const sm = W.parseMap('######\n#A~c.#\n#~...#\n#B...#\n#....#\n######'), model = P.newWorldModel(sm, 'image', 1, TINY);
+  const b = JSON.parse(JSON.stringify(P.toBundle(sm, model, {}, null)));
+  assert.deepEqual(b.world.shade.map((v, i) => (v ? i : -1)).filter((i) => i >= 0), [8, 13]); assert.deepEqual(Array.from(P.fromBundle(b).world.shade), Array.from(sm.shade));
+  const plain = JSON.parse(JSON.stringify(P.toBundle(m, P.newWorldModel(m, 'image', 1, TINY), {}, null)));
+  assert.equal(plain.world.shade, undefined, 'no shade, no field'); assert.equal(P.fromBundle(plain).world.shade.length, 36); assert.ok(P.fromBundle(plain).world.shade.every((v) => v === 0));
+  assert.equal(P.fromBundle({ ...b, world: { ...b.world, shade: [1, 0] } }), null); assert.equal(P.fromBundle({ ...b, world: { ...b.world, shade: 'x' } }), null);
+  assert.equal(P.worldFromJSON({ ...b.world, shade: null }), null);
 });

@@ -12,7 +12,7 @@ import { makeEncoder, encoderForward, encoderBackward, encoderParams, makeMLP, m
 import { lejepa, epGrid } from './jepa.mjs';
 import { chain, randomState, renderImage, captionTokens, makeLook, imgDim, vocabOf, MAX_LEN, MAX_BOXES, N_ACTIONS, CELL, PAD, EOS } from './world.mjs';
 
-export const DEFAULTS = { hidden: 256, feat: 64, projHidden: 64, k: 32, embDim: 12, predHidden: 128, pixHidden: 256, standardize: true, patch: true, patchDim: 8, group: 8, mix: 0, cross: 0, clauses: false, clauseLen: 16, clauseHidden: 64, clauseDim: 32 };
+export const DEFAULTS = { hidden: 256, feat: 64, projHidden: 64, k: 32, embDim: 12, predHidden: 128, pixHidden: 256, standardize: true, patch: true, patchDim: 8, group: 8, mix: 0, cross: 0, clauses: false, clauseLen: 16, clauseHidden: 64, clauseDim: 32, factor: 0, twin: false };
 // A camera frame is standardised before the encoder sees it (zero mean, unit spread per frame), as an image pipeline does: the
 // light level and contrast of the room are nuisance, the layout is the signal.
 function standardize(px) {
@@ -74,14 +74,33 @@ async function clauseBwd(be, enc, cache, dz, n) {
   const dE = await mlpBackward(be, enc.clause, cache.cf, dC, n * C, true);
   embedBackward(enc.emb, cache.T, dE, n * C, CL);
 }
-// one interface over both encoder kinds: nn.mjs's (image MLP, text embedding + MLP) and the cell encoder above
+// THE TWIN ENCODER (round 3). Two encoders of the same kind read the same observation: the AGENT encoder, whose code is the first
+// spec.a.k latent dimensions, and the ROOM encoder, whose code is the rest. Their features sit side by side (spec.feat = both),
+// so everything downstream (the predictor, the planner, the read-outs, the bundle) sees one encoder. Round 3's development:
+// one shared encoder split in two halves carried both factors only weakly (the halves compete for one backbone); two networks
+// do not share a backbone to compete for.
+function makeTwinEncoder(spec, seed) { return { spec, a: buildEncoder(spec.a, seed), l: buildEncoder(spec.l, seed * 7 + 3) }; }
+function sideBySide(A, da, Bm, db, n) { const o = new Float32Array(n * (da + db)); for (let i = 0; i < n; i++) { o.set(A.subarray(i * da, (i + 1) * da), i * (da + db)); o.set(Bm.subarray(i * db, (i + 1) * db), i * (da + db) + da); } return o; }
+async function twinFwd(be, enc, X, n) {
+  const fa = await encFwd(be, enc.a, X, n), fl = await encFwd(be, enc.l, X, n), sa = enc.spec.a, sl = enc.spec.l;
+  return { h: sideBySide(fa.h, sa.feat, fl.h, sl.feat, n), z: sideBySide(fa.z, sa.k, fl.z, sl.k, n), fa, fl };
+}
+async function twinBwd(be, enc, X, cache, dz, n) {
+  const ka = enc.spec.a.k, kl = enc.spec.l.k, da = new Float32Array(n * ka), dl = new Float32Array(n * kl);
+  for (let i = 0; i < n; i++) { da.set(dz.subarray(i * (ka + kl), i * (ka + kl) + ka), i * ka); dl.set(dz.subarray(i * (ka + kl) + ka, (i + 1) * (ka + kl)), i * kl); }
+  await encBwd(be, enc.a, X, cache.fa, da, n); await encBwd(be, enc.l, X, cache.fl, dl, n);
+  return null;
+}
+// one interface over every encoder kind: nn.mjs's (image MLP, text embedding + MLP), the cell encoder, the clause reader, the twin
 async function encFwd(be, enc, X, n) {
+  if (enc.spec.kind === 'twin') return twinFwd(be, enc, X, n);
   if (enc.spec.kind === 'clauses') return clauseFwd(be, enc, X, n);
   if (enc.spec.kind !== 'patch') return encoderForward(be, enc, X, n, true);
   const P = await mlpForward(be, enc.patch, X, n * enc.C), bb = await mlpForward(be, enc.backbone, P.out, n), pj = await mlpForward(be, enc.proj, bb.out, n);
   return { h: bb.out, z: pj.out, P, bb, pj };
 }
 async function encBwd(be, enc, X, cache, dz, n) {
+  if (enc.spec.kind === 'twin') return twinBwd(be, enc, X, cache, dz, n);
   if (enc.spec.kind === 'clauses') return clauseBwd(be, enc, cache, dz, n);
   if (enc.spec.kind !== 'patch') return encoderBackward(be, enc, X, cache, dz, null, n);
   const dH = await mlpBackward(be, enc.proj, cache.pj, dz, n, true), dP = await mlpBackward(be, enc.backbone, cache.bb, dH, n, true);
@@ -89,13 +108,17 @@ async function encBwd(be, enc, X, cache, dz, n) {
   return null;
 }
 function encParams(enc) {
+  if (enc.spec.kind === 'twin') return [...encParams(enc.a), ...encParams(enc.l)];
   if (enc.spec.kind === 'clauses') return [...[enc.clause, enc.backbone, enc.proj].flatMap(mlpParams), { w: enc.emb.E, g: enc.emb.gE, decay: false }];
   return enc.spec.kind === 'patch' ? [enc.patch, enc.backbone, enc.proj].flatMap(mlpParams) : encoderParams(enc);
 }
-function buildEncoder(spec, seed) { return spec && spec.kind === 'patch' ? makePatchEncoder(spec, seed) : spec && spec.kind === 'clauses' ? makeClauseEncoder(spec, seed) : makeEncoder(spec, seed); }
+function buildEncoder(spec, seed) { return spec && spec.kind === 'twin' ? (spec.a && spec.l && spec.a.kind === spec.l.kind && spec.a.kind !== 'twin' && spec.feat === spec.a.feat + spec.l.feat && spec.k === spec.a.k + spec.l.k ? makeTwinEncoder(spec, seed) : null) : spec && spec.kind === 'patch' ? makePatchEncoder(spec, seed) : spec && spec.kind === 'clauses' ? makeClauseEncoder(spec, seed) : makeEncoder(spec, seed); }
 
 // ---- the models ------------------------------------------------------------------------------------------------------
 function mlpParams(mlp) { const ps = []; for (const L of mlp.layers) { ps.push({ w: L.W, g: L.gW, decay: true }); ps.push({ w: L.b, g: L.gb, decay: false }); } return ps; }
+// FACTOR VIEWS (round 3): the first `factor` latent dimensions are the AGENT half, the rest the ROOM half; 0 = off. A share that
+// leaves either half empty is off.
+function factorDims(f, k) { return Number.isInteger(f) && f > 0 && f < k ? f : 0; }
 // newWorldModel(world, 'image' | 'text', seed, cfg) → { modality, enc, pred, k, vocab }
 function newWorldModel(m, modality, seed, cfg) {
   const c = { ...DEFAULTS, ...(cfg || {}) }, vocab = vocabOf(m);
@@ -104,9 +127,11 @@ function newWorldModel(m, modality, seed, cfg) {
       : { kind: 'text', vocab: vocab.length, seqLen: MAX_LEN, embDim: c.embDim, hidden: c.hidden, feat: c.feat, projHidden: c.projHidden, k: c.k }
     : c.patch ? { kind: 'patch', W: m.W, H: m.H, patchDim: c.patchDim, hidden: c.hidden, feat: c.feat, projHidden: c.projHidden, k: c.k }
       : { kind: 'image', inDim: imgDim(m), hidden: c.hidden, feat: c.feat, projHidden: c.projHidden, k: c.k };
-  const enc = buildEncoder(spec, seed);
+  // twin (round 3): the agent and room halves of the latent each get an encoder of their own
+  const kA = factorDims(c.factor, c.k), twin = c.twin === true && kA > 0 && modality !== 'pixel';
+  const enc = buildEncoder(twin ? { kind: 'twin', a: { ...spec, k: kA }, l: { ...spec, k: c.k - kA }, feat: 2 * spec.feat, k: c.k } : spec, seed);
   const pred = makeMLP(mulberry32(seed * 977 + 5), [c.k + N_ACTIONS, c.predHidden, c.predHidden, c.k], false);
-  return { modality: modality === 'text' ? 'text' : 'image', enc, pred, k: c.k, vocab: modality === 'text' ? vocab : null, std: modality !== 'text' && c.standardize !== false, group: c.group, mix: c.mix, cross: c.cross };
+  return { modality: modality === 'text' ? 'text' : 'image', enc, pred, k: c.k, vocab: modality === 'text' ? vocab : null, std: modality !== 'text' && c.standardize !== false, group: c.group, mix: c.mix, cross: c.cross, factor: modality === 'text' || modality === 'image' ? factorDims(c.factor, c.k) : 0 };
 }
 function newPixelModel(m, seed, cfg) {
   const c = { ...DEFAULTS, ...(cfg || {}) }, D = imgDim(m);
@@ -174,6 +199,51 @@ function slowness(blk, dz, n, beta) {
   }
   return slow;
 }
+// THE FACTOR STEP (round 3, the box layout). Round 2 grouped each batch 16 stretches to a room, so within a batch the agent was
+// what differed and SIGReg spread the latent by the agent alone: nothing ever asked the encoder where the boxes are (linear
+// read-out R² < 0 in every seed). Development measured the mirror image: batches of fresh rooms make the encoder carry the boxes
+// and lose the agent (planning collapses). One latent spread by one kind of batch carries one factor.
+// So the latent is SPLIT and each half is spread by the batch that asks for it. The first `factor` dimensions are the AGENT half,
+// the rest the ROOM half (with `twin`, each half has an encoder of its own). The batch is part room-grouped (`group` stretches
+// share a room: only the agent differs) and part FRESH (`mix`: one stretch per fresh room) or agent-grouped (`cross`).
+//  · the AGENT half is spread (SIGReg) over the room-grouped stretches (over the rest only when there are none);
+//  · the ROOM half is spread over the fresh and the agent-grouped stretches. Development: the text model carries the boxes only
+//    where rooms vary freely; agent groups of 16 starve it;
+//  · both halves hold every state's two views together, and the predictor's imagined view of the next state is one more view in
+//    BOTH halves (it must say where the agent goes AND where a pushed box slides); slowness as before.
+// SIGReg needs enough stretches: below about 32 a set collapses to one point (development, round 2's step included), so a factor
+// run uses a batch of 64.
+async function factorStep(be, model, m, rng, opt) {
+  const B = opt.batch, k = model.k, kA = model.factor, kL = k - kA, enc = model.enc, o = { lambda: opt.lambda, rng, slices: opt.slices, grid: opt.grid };
+  const fresh = Math.max(0, Math.min(B, Math.round(B * (model.mix > 0 ? model.mix : 0))));
+  const cross = Math.max(0, Math.min(B - fresh, Math.round(B * (model.cross > 0 ? model.cross : 0)))), rooms = B - fresh - cross;
+  const { X, a0, a1 } = transitionBatch(m, model, B, rng);
+  const f = await encFwd(be, enc, X, 6 * B), z = f.z, n = B * k, blk = (r) => z.subarray(r * n, (r + 1) * n);
+  const zbar = new Float32Array(n); for (let i = 0; i < n; i++) zbar[i] = 0.5 * (blk(0)[i] + blk(1)[i]);
+  const p1 = await predict(be, model.pred, zbar, a0, B, k), p2 = await predict(be, model.pred, p1.out, a1, B, k);
+  const dz = new Float32Array(6 * n), dP = [new Float32Array(n), new Float32Array(n)];
+  const src = (v) => (typeof v === 'number' ? blk(v) : v.z), dst = (v) => (typeof v === 'number' ? dz.subarray(v * n, (v + 1) * n) : dP[v.p]);
+  // the rows `items` of the views named, cut to dims [a, a + w), view-major; and the way back
+  const cut = (views, items, a, w) => { const Z = new Float32Array(views.length * items.length * w); views.forEach((v, i) => { const S = src(v); items.forEach((b, r) => { for (let j = 0; j < w; j++) Z[(i * items.length + r) * w + j] = S[b * k + a + j]; }); }); return Z; };
+  const put = (views, items, a, w, g) => views.forEach((v, i) => { const D = dst(v); items.forEach((b, r) => { for (let j = 0; j < w; j++) D[b * k + a + j] += g[(i * items.length + r) * w + j]; }); });
+  // stretches are laid out rooms, then agent groups, then fresh rooms (transitionBatch)
+  const R = Array.from({ length: rooms }, (_, b) => b), others = Array.from({ length: B - rooms }, (_, b) => rooms + b);
+  let loss = 0, inv = 0, sig = 0, terms = 0;
+  const spread = (views, items, a, w) => { if (items.length < 2) return; const L = lejepa(cut(views, items, a, w), items.length, views.length, w, o); put(views, items, a, w, L.grad); loss += L.loss; inv += L.inv; sig += L.sig; terms++; };
+  for (let t = 0; t < 3; t++) {
+    const views = [2 * t, 2 * t + 1, ...(t === 0 ? [] : [{ p: t - 1, z: t === 1 ? p1.out : p2.out }])];
+    spread(views, R.length ? R : others, 0, kA);
+    spread(views, others.length ? others : R, kA, kL);
+  }
+  const slow = slowness((t, v) => blk(2 * t + v), dz, n, opt.slow);
+  const back2 = await predictBackward(be, model.pred, p2, dP[1]);
+  for (let i = 0; i < n; i++) dP[0][i] += back2[i];
+  const dzbar = await predictBackward(be, model.pred, p1, dP[0]);
+  for (let i = 0; i < n; i++) { dz[i] += 0.5 * dzbar[i]; dz[n + i] += 0.5 * dzbar[i]; }
+  await encBwd(be, enc, X, f, dz, 6 * B);
+  // objective: the sum the gradient above is the gradient of (every spread term, and slowness)
+  return { loss: loss / Math.max(1, terms) + slow, inv: inv / Math.max(1, terms), sig: sig / Math.max(1, terms), slow, objective: loss + slow };
+}
 // One step of the latent world model. Returns { loss, inv, sig } of the three LeJEPA terms (now, next, next-but-one).
 async function latentStep(be, model, m, rng, opt) {
   const B = opt.batch, k = model.k, enc = model.enc, grid = opt.grid;
@@ -238,7 +308,7 @@ async function train(be, model, m, cfg, hooks) {
     const params = stage === 'encoder' ? encPs : stage === 'predictor' || stage === 'pixel' ? predPs : [...encPs, ...predPs];
     const local = stage === 'encoder' ? s : stage === 'predictor' ? s - split : s, total = stage === 'encoder' ? split : stage === 'predictor' ? c.steps - split : c.steps;
     zeroGrads(params);
-    const info = pixel ? await pixelStep(be, model, m, rng, c) : await latentStep(be, model, m, rng, { ...c, grid, stage });
+    const info = pixel ? await pixelStep(be, model, m, rng, c) : model.factor > 0 && stage === 'joint' ? await factorStep(be, model, m, rng, { ...c, grid }) : await latentStep(be, model, m, rng, { ...c, grid, stage });
     adamStep(params, local, { lr: lrAt(local - 1, total, c.lr), wd: 0.05, clip: 1 });
     if (s % 25 === 0 || s === 1) log.push({ step: s, loss: info.loss, inv: info.inv, sig: info.sig, slow: info.slow || 0 });
     if (h.onStep && (await h.onStep(s, info)) === false) break;
@@ -304,10 +374,12 @@ export function b64ToF32(s) {
   const f = new Float32Array(o >> 2); new Uint8Array(f.buffer).set(u.subarray(0, f.length * 4)); return f;
 }
 const f32 = (a) => bytesToB64(new Uint8Array(a.buffer, a.byteOffset, a.byteLength));
-const worldJSON = (m) => ({ W: m.W, H: m.H, walls: Array.from(m.walls), mass: Array.from(m.mass), start: Array.from(m.start), names: m.names });
+const worldJSON = (m) => ({ W: m.W, H: m.H, walls: Array.from(m.walls), ...(m.shade && m.shade.some((v) => v) ? { shade: Array.from(m.shade) } : {}), mass: Array.from(m.mass), start: Array.from(m.start), names: m.names });
 export function worldFromJSON(j) {
   if (!j || !Number.isInteger(j.W) || !Number.isInteger(j.H) || !Array.isArray(j.walls) || j.walls.length !== j.W * j.H || !Array.isArray(j.mass) || !Array.isArray(j.start) || j.start.length !== 4 + 2 * j.mass.length) return null;
-  return { W: j.W, H: j.H, walls: Uint8Array.from(j.walls), mass: j.mass.slice(), start: Int16Array.from(j.start), names: j.names };
+  // shade (round 3) is optional: a bundle made before it has none; one given must cover the map
+  if (j.shade !== undefined && (!Array.isArray(j.shade) || j.shade.length !== j.W * j.H)) return null;
+  return { W: j.W, H: j.H, walls: Uint8Array.from(j.walls), shade: j.shade ? Uint8Array.from(j.shade) : new Uint8Array(j.W * j.H), mass: j.mass.slice(), start: Int16Array.from(j.start), names: j.names };
 }
 // bundle = the world, the encoder, the predictor, the planner settings and (optionally) the pixel baseline: everything needed
 // to plan offline, on any machine, with the same kernels.
@@ -348,6 +420,8 @@ const clausifySafe = safe(clausify);
 const makeClauseEncoderSafe = safe(makeClauseEncoder);
 const patchifySafe = safe(patchify);
 const makePatchEncoderSafe = safe(makePatchEncoder);
+const makeTwinEncoderSafe = safe(makeTwinEncoder);
+const sideBySideSafe = safe(sideBySide);
 const encFwdSafe = safe(encFwd);
 const encBwdSafe = safe(encBwd);
 const encParamsSafe = safe(encParams);
@@ -360,6 +434,8 @@ const predictSafe = safe(predict);
 const predictBackwardSafe = safe(predictBackward);
 const transitionBatchSafe = safe(transitionBatch);
 const latentStepSafe = safe(latentStep);
+const factorStepSafe = safe(factorStep);
+const factorDimsSafe = safe(factorDims);
 const slownessSafe = safe(slowness);
 const pixelStepSafe = safe(pixelStep);
 const trainSafe = safe(train);
@@ -373,4 +449,4 @@ const toBundleSafe = safe(toBundle);
 const fromBundleSafe = safe(fromBundle);
 const pixelToJSONSafe = safe(pixelToJSON);
 const pixelFromJSONSafe = safe(pixelFromJSON);
-export { standardizeSafe as standardize, clausifySafe as clausify, makeClauseEncoderSafe as makeClauseEncoder, patchifySafe as patchify, makePatchEncoderSafe as makePatchEncoder, encFwdSafe as encFwd, encBwdSafe as encBwd, encParamsSafe as encParams, buildEncoderSafe as buildEncoder, prepSafe as prep, mlpParamsSafe as mlpParams, newWorldModelSafe as newWorldModel, newPixelModelSafe as newPixelModel, withActionsSafe as withActions, predictSafe as predict, predictBackwardSafe as predictBackward, transitionBatchSafe as transitionBatch, latentStepSafe as latentStep, slownessSafe as slowness, pixelStepSafe as pixelStep, trainSafe as train, encodeSafe as encode, observeSafe as observe, heldOutSafe as heldOut, predictionErrorSafe as predictionError, pixelErrorSafe as pixelError, bytesToB64Safe as bytesToB64, toBundleSafe as toBundle, fromBundleSafe as fromBundle, pixelToJSONSafe as pixelToJSON, pixelFromJSONSafe as pixelFromJSON };
+export { standardizeSafe as standardize, clausifySafe as clausify, makeClauseEncoderSafe as makeClauseEncoder, patchifySafe as patchify, makePatchEncoderSafe as makePatchEncoder, makeTwinEncoderSafe as makeTwinEncoder, sideBySideSafe as sideBySide, encFwdSafe as encFwd, encBwdSafe as encBwd, encParamsSafe as encParams, buildEncoderSafe as buildEncoder, prepSafe as prep, mlpParamsSafe as mlpParams, newWorldModelSafe as newWorldModel, newPixelModelSafe as newPixelModel, withActionsSafe as withActions, predictSafe as predict, predictBackwardSafe as predictBackward, transitionBatchSafe as transitionBatch, latentStepSafe as latentStep, factorStepSafe as factorStep, factorDimsSafe as factorDims, slownessSafe as slowness, pixelStepSafe as pixelStep, trainSafe as train, encodeSafe as encode, observeSafe as observe, heldOutSafe as heldOut, predictionErrorSafe as predictionError, pixelErrorSafe as pixelError, bytesToB64Safe as bytesToB64, toBundleSafe as toBundle, fromBundleSafe as fromBundle, pixelToJSONSafe as pixelToJSON, pixelFromJSONSafe as pixelFromJSON };

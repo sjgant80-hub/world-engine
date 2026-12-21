@@ -1,0 +1,75 @@
+{
+ "witness": "v0.6",
+ "total": 821,
+ "killed": 703,
+ "clean": true,
+ "files": {
+  "src/world.mjs": {
+   "total": 196,
+   "killed": 178,
+   "ignored": 18,
+   "clean": true
+  },
+  "src/predictor.mjs": {
+   "total": 164,
+   "killed": 142,
+   "ignored": 22,
+   "clean": true
+  },
+  "src/planner.mjs": {
+   "total": 66,
+   "killed": 51,
+   "ignored": 15,
+   "clean": true
+  },
+  "src/claims.mjs": {
+   "total": 38,
+   "killed": 38,
+   "ignored": 0,
+   "clean": true
+  },
+  "src/brochure.mjs": {
+   "total": 13,
+   "killed": 13,
+   "ignored": 0,
+   "clean": true
+  },
+  "src/align.mjs": {
+   "total": 67,
+   "killed": 51,
+   "ignored": 16,
+   "clean": true
+  },
+  "src/kernel.mjs": {
+   "total": 161,
+   "killed": 146,
+   "ignored": 15,
+   "clean": true
+  },
+  "src/nn.mjs": {
+   "total": 64,
+   "killed": 43,
+   "ignored": 21,
+   "clean": true
+  },
+  "src/jepa.mjs": {
+   "total": 49,
+   "killed": 38,
+   "ignored": 11,
+   "clean": true
+  },
+  "genome/cell.mjs": {
+   "total": 3,
+   "killed": 3,
+   "ignored": 0,
+   "clean": true
+  }
+ },
+ "nothingToMutate": {
+  "genome/io.mjs, judge.mjs, lane.mjs, health.mjs, tombstone.mjs": "the estate genome's hook template, byte for byte; gated in estate-genome",
+  "vendor/house/**": "the house kit and its ship gate, byte for byte; gated in house-standard",
+  "vendor/light/**": "LIGHT (pinned by SHA-256 in vendor/light/SOURCE.json, held by test/light.test.mjs) and its store shim, byte for byte; the shim is mutation-gated in house-standard, the codec in konomi-tongue"
+ },
+ "round": 2,
+ "note": "round 2: world, predictor, planner, claims and align re-gated (witness v0.6, each in its own copy of the sealed tree); brochure, kernel, nn, jepa and genome/cell unchanged since round 1 (data/round-1/gates.json)"
+}

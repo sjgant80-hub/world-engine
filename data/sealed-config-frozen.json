@@ -1,40 +1,14 @@
 {
- "v": "world-engine-sealed-config/2",
+ "v": "world-engine-sealed-config/3",
  "name": "frozen",
  "runFile": "data/run-frozen.json",
- "round": 2,
- "world": "rooms",
- "note": "round 2, the FROZEN comparable (secondary, not the verdict): round 1's map, seeds and salts, run with round 2's design so the change shows against round 1 like for like",
+ "design": "round 3 design on round 2 sealed set",
+ "round": 3,
  "seeds": [
-  5101,
-  5202,
-  5303
+  6101,
+  6202,
+  6303
  ],
- "model": {
-  "hidden": 256,
-  "feat": 64,
-  "projHidden": 64,
-  "k": 32,
-  "embDim": 12,
-  "predHidden": 128,
-  "pixHidden": 256,
-  "standardize": true,
-  "patch": true,
-  "patchDim": 8,
-  "group": 16,
-  "clauses": true,
-  "clauseLen": 16,
-  "clauseHidden": 64,
-  "clauseDim": 32
- },
- "train": {
-  "steps": 3000,
-  "batch": 32,
-  "lr": 0.001,
-  "lambda": 0.02,
-  "slices": 32,
-  "slow": 0.3
- },
  "plan": {
   "N": 256,
   "H": 8,
@@ -51,8 +25,38 @@
  "nVal": 300,
  "nTest": 300,
  "rotationK": 16,
- "episodeSalt": 11,
- "stateSalt": 13,
- "heldOutSalt": 17,
- "viewSalt": 19
+ "episodeSalt": 23,
+ "stateSalt": 29,
+ "heldOutSalt": 31,
+ "viewSalt": 37,
+ "world": "garden",
+ "note": "round 3, the FROZEN comparable (secondary, not the verdict): round 2 fresh primary (garden map, seeds 6101/6202/6303, salts 23/29/31/37), run with round 3 design so the change shows against round 2 like for like",
+ "model": {
+  "hidden": 256,
+  "feat": 64,
+  "projHidden": 64,
+  "k": 32,
+  "embDim": 12,
+  "predHidden": 128,
+  "pixHidden": 256,
+  "standardize": true,
+  "patch": true,
+  "patchDim": 8,
+  "group": 16,
+  "clauses": true,
+  "clauseLen": 16,
+  "clauseHidden": 64,
+  "clauseDim": 32,
+  "factor": 16,
+  "twin": true,
+  "mix": 0.5
+ },
+ "train": {
+  "steps": 3000,
+  "batch": 64,
+  "lr": 0.001,
+  "lambda": 0.02,
+  "slices": 32,
+  "slow": 0.3
+ }
 }

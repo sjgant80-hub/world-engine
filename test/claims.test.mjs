@@ -13,8 +13,8 @@ test('no run: every claim is pending, nothing passes or fails by default; no rec
     assert.ok(v.every((x) => x.pass === null && x.result === 'the run has not been made'));
     assert.deepEqual(C.receipts(r), []);
   }
-  assert.deepEqual(C.CLAIMS.map((c) => c.id), ['W1', 'W2', 'W3', 'W4']);
-  assert.deepEqual(C.BARS, { speedRatio: 10, chanceMultiple: 5 });
+  assert.deepEqual(C.CLAIMS.map((c) => c.id), ['W1', 'W2', 'W3', 'W4', 'W5', 'W6']);
+  assert.deepEqual(C.BARS, { speedRatio: 10, chanceMultiple: 5, boxR2: 0.15, agentR2: 0.3, r1Multiple: 2 });
 });
 
 test('W1: below random AND below copy, every seed', () => {
@@ -105,4 +105,49 @@ test('round 2 · the speed receipt shows the slower browser; on a tie, the first
   const a = { browser: 'Chrome', latentMs: 20, pixelMs: 300 }, b = { browser: 'Edge', latentMs: 10, pixelMs: 150 };
   const r = C.receipts(run([seed()], { readings: [a, b] })).find((x) => /Time per plan/.test(x.label));
   assert.equal(r.was, '300 ms', 'equal ratios: the first browser named is shown'); assert.equal(r.now, '20.0 ms');
+});
+
+test('round 3 · claims by round: a run is asked only the claims registered by its round', () => {
+  const r = (round) => ({ seeds: [seed()], config: round === undefined ? {} : { round } });
+  assert.deepEqual(C.verdicts(r(undefined)).map((v) => v.id), ['W1', 'W2', 'W3', 'W4'], 'round 1 names no round');
+  assert.deepEqual(C.verdicts(r(2)).map((v) => v.id), ['W1', 'W2', 'W3', 'W4']);
+  assert.deepEqual(C.verdicts(r(3)).map((v) => v.id), ['W1', 'W2', 'W3', 'W4', 'W5', 'W6']);
+  for (const x of [null, 5, {}, { config: null }, { config: { round: 0 } }, { config: { round: 2.5 } }, { config: { round: '3' } }]) assert.equal(C.roundOf(x), 1);
+  assert.equal(C.roundOf({ config: { round: 4 } }), 4);
+  assert.equal(C.verdicts({ seeds: [], config: { round: 3 } }).length, 6, 'pending claims of round 3 are all listed');
+});
+
+test('round 3 · W5: box layout and agent, both models, the better of two forms, every seed', () => {
+  const cs = (img, txt) => ({ image: img, text: txt });
+  const good = cs({ agent: 0.5, agentXY: 0.9, boxes: 0.1, seen: 0.2, boxXY: 0.01 }, { agent: 0.1, agentXY: 0.4, boxes: -0.1, boxXY: 0.25 });
+  const run = (...c) => ({ config: { round: 3 }, seeds: c.map((x, i) => seed({ seed: i, w4: { ...seed().w4, carries: x } })) });
+  const v = (...c) => byId(C.verdicts(run(...c))).W5;
+  assert.equal(v(good).pass, true);
+  assert.match(v(good).result, /image boxes 0\.200, agent 0\.900; text boxes 0\.250, agent 0\.400/);
+  assert.equal(v(good, cs({ ...good.image, seen: 0.14, boxes: 0.9 }, good.text)).pass, false, 'the image counts the boxes it can SEE when it has that reading');
+  assert.equal(v(cs({ agent: 0.5, boxes: 0.16 }, good.text)).pass, true, 'no seen reading: all boxes');
+  assert.equal(v(cs({ ...good.image, seen: 0.15 }, good.text)).pass, true, 'exactly at the bar passes');
+  assert.equal(v(cs({ ...good.image, seen: 0.149 }, good.text)).pass, false);
+  assert.equal(v(cs(good.image, { ...good.text, boxXY: 0.1 })).pass, false, 'text boxes');
+  assert.equal(v(cs(good.image, { ...good.text, boxes: 0.2 })).pass, true, 'text occupancy counts too');
+  assert.equal(v(cs({ ...good.image, agent: 0.2, agentXY: 0.29 }, good.text)).pass, false, 'image agent');
+  assert.equal(v(cs({ ...good.image, agentXY: 0.3, agent: 0 }, good.text)).pass, true, 'agent at the bar');
+  assert.equal(v(cs(good.image, { ...good.text, agentXY: 0.2, agent: 0.29 })).pass, false, 'text agent');
+  assert.equal(v(cs(good.image, { ...good.text, agent: 0.3, agentXY: null })).pass, true);
+  assert.equal(v(good, cs(good.image, { agent: 'x', boxes: NaN })).pass, false, 'a seed with no readings fails');
+  assert.equal(v(cs(null, good.text)).pass, false); assert.equal(v(undefined).pass, false);
+  assert.match(v(cs(null, good.text)).result, /image boxes n\/a, agent n\/a/);
+});
+
+test('round 3 · W6: R@1 at least twice round 2\'s mean, every seed; round 2\'s numbers are its sealed record', async () => {
+  const { readFileSync } = await import('node:fs'), r2 = JSON.parse(readFileSync(new URL('../data/round-2/run.json', import.meta.url), 'utf8'));
+  assert.deepEqual(r2.seeds.map((s) => s.w4.trained.r1), C.ROUND2_R1);
+  const bar = 2 * C.ROUND2_R1.reduce((a, b) => a + b, 0) / 3, run = (...r1) => ({ config: { round: 3 }, seeds: r1.map((x) => seed({ w4: { ...seed().w4, trained: { r1: x, residual: 0.5 } } })) });
+  assert.ok(Math.abs(bar - 0.0777777) < 1e-6);
+  assert.equal(byId(C.verdicts(run(bar, 0.5))).W6.pass, true); assert.equal(byId(C.verdicts(run(bar - 1e-9))).W6.pass, false);
+  assert.equal(byId(C.verdicts(run(0.2, 'x'))).W6.pass, false);
+  assert.equal(byId(C.verdicts(run(0.1, 0.08))).W6.result, 'R@1 per seed 10.0% · 8.0% against a bar of 7.8% (twice round 2\'s 3.9%)');
+  const rc = C.receipts({ ...run(0.1), seeds: [seed({ w4: { ...seed().w4, carries: { image: { seen: 0.2, boxXY: 0.1 }, text: { boxes: 0.05, boxXY: 0.3 } } } })] });
+  assert.deepEqual(rc[rc.length - 1], { was: '0.200', now: '0.300', label: 'Box layout carried (linear R²): image → text model (round 2: below 0 in both)', src: 'data/run.json' });
+  assert.equal(C.receipts(run(0.1)).length, 4, 'no carries on file: the box receipt says n/a, not a crash');
 });

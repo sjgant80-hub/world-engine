@@ -49,20 +49,21 @@ function rejudge() {
 }
 
 // ---- drawing the world ---------------------------------------------------------------------------------------------------
-const COL = { floor: '#0b1a24', wall: '#5a6470', light: '#f9cc33', heavy: '#c0472f', agent: '#49e8c8', goal: '#ffcf6a', grid: 'rgba(255,255,255,.04)' };
+const COL = { floor: '#0b1a24', shade: '#123b24', wall: '#5a6470', light: '#f9cc33', heavy: '#c0472f', agent: '#49e8c8', goal: '#ffcf6a', grid: 'rgba(255,255,255,.04)' };
 function draw() {
   const cv = $('world'); if (!cv || !cv.getContext || !S.m) return;
   const g = cv.getContext('2d'), m = S.m, W = cv.width, cell = W / Math.max(m.W, m.H), ox = (W - cell * m.W) / 2, oy = (cv.height - cell * m.H) / 2;
   const cx = (x) => ox + (x + 0.5) * cell, cy = (y) => oy + (y + 0.5) * cell;
   g.fillStyle = '#02070c'; g.fillRect(0, 0, W, cv.height);
-  for (let y = 0; y < m.H; y++) for (let x = 0; x < m.W; x++) { g.fillStyle = m.walls[y * m.W + x] ? COL.wall : COL.floor; g.fillRect(ox + x * cell + 1, oy + y * cell + 1, cell - 2, cell - 2); }
+  const shade = (x, y) => !!(m.shade && m.shade[y * m.W + x]);
+  for (let y = 0; y < m.H; y++) for (let x = 0; x < m.W; x++) { g.fillStyle = m.walls[y * m.W + x] ? COL.wall : shade(x, y) ? COL.shade : COL.floor; g.fillRect(ox + x * cell + 1, oy + y * cell + 1, cell - 2, cell - 2); }
   // imagined futures: where the agent ends up in each imagined rollout, read out of the latent by the drawing probe
   for (const f of S.futures) { g.strokeStyle = f.best ? 'rgba(255,207,106,.95)' : 'rgba(255,207,106,.28)'; g.lineWidth = f.best ? 3 : 1.5; g.beginPath(); f.pts.forEach(([x, y], i) => (i ? g.lineTo(cx(x), cy(y)) : g.moveTo(cx(x), cy(y)))); g.stroke(); }
   const trail = (pts, col) => { if (pts.length < 2) return; g.strokeStyle = col; g.lineWidth = 4; g.lineCap = 'round'; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(cx(x), cy(y)) : g.moveTo(cx(x), cy(y)))); g.stroke(); };
   trail(S.trail2, 'rgba(255,107,107,.55)'); trail(S.trail, 'rgba(73,232,200,.6)');
   if (S.goal) { g.strokeStyle = COL.goal; g.lineWidth = 3; g.beginPath(); g.arc(cx(S.goal[0]), cy(S.goal[1]), cell * 0.36, 0, 7); g.stroke(); }
   const s = S.s;
-  for (let b = 0; b < m.mass.length; b++) { const x = s[4 + 2 * b], y = s[5 + 2 * b]; if (x < 0) continue; g.fillStyle = m.mass[b] >= 2 ? COL.heavy : COL.light; const p = m.mass[b] >= 2 ? 0.12 : 0.2; g.fillRect(ox + (x + p) * cell, oy + (y + p) * cell, cell * (1 - 2 * p), cell * (1 - 2 * p)); }
+  for (let b = 0; b < m.mass.length; b++) { const x = s[4 + 2 * b], y = s[5 + 2 * b]; if (x < 0) continue; g.fillStyle = m.mass[b] >= 2 ? COL.heavy : COL.light; const p = m.mass[b] >= 2 ? 0.12 : 0.2; g.globalAlpha = shade(x, y) ? 0.35 : 1; g.fillRect(ox + (x + p) * cell, oy + (y + p) * cell, cell * (1 - 2 * p), cell * (1 - 2 * p)); g.globalAlpha = 1; if (shade(x, y)) { g.strokeStyle = m.mass[b] >= 2 ? COL.heavy : COL.light; g.setLineDash([3, 3]); g.lineWidth = 1.5; g.strokeRect(ox + (x + p) * cell, oy + (y + p) * cell, cell * (1 - 2 * p), cell * (1 - 2 * p)); g.setLineDash([]); } }
   g.fillStyle = COL.agent; g.beginPath(); g.arc(cx(s[0]), cy(s[1]), cell * 0.3, 0, 7); g.fill();
   if (s[2] < 4) { const d = [[0, -1], [0, 1], [-1, 0], [1, 0]][s[2]]; g.strokeStyle = '#02070c'; g.lineWidth = 3; g.beginPath(); g.moveTo(cx(s[0]), cy(s[1])); g.lineTo(cx(s[0]) + d[0] * cell * 0.28, cy(s[1]) + d[1] * cell * 0.28); g.stroke(); }
   if (s[3] >= 0) { g.fillStyle = COL.light; g.fillRect(cx(s[0]) - cell * 0.1, cy(s[1]) - cell * 0.1, cell * 0.2, cell * 0.2); }

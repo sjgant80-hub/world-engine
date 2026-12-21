@@ -39,7 +39,7 @@ test('names: cleaned, de-duplicated, at most six each, defaults where none are g
   assert.deepEqual(W.parseNames('heavy: pallet/drum|keg').heavy, ['pallet', 'drum', 'keg']);
   assert.deepEqual(W.parseNames(null).agent, ['robot', 'rover', 'agent']);
   assert.equal(W.loadWorld('nowhere').W, 8, 'an unknown world falls back to the warehouse');
-  for (const k of Object.keys(W.WORLDS)) { const w = W.loadWorld(k); assert.ok(!w.error, k); assert.equal(w.W, 8); assert.equal(w.mass.length, 3); }
+  for (const k of Object.keys(W.WORLDS)) { const w = W.loadWorld(k); assert.ok(!w.error, k); assert.equal(w.W, 8); assert.equal(w.mass.length, k === 'yard' ? 4 : 3, k); }
 });
 
 test('physics: moves, walls stop the agent dead, momentum is the last move', () => {
@@ -355,4 +355,32 @@ test('round 2 · rehouse exactly: golden stream; a room with less free floor tha
   assert.equal(createHash('sha256').update(JSON.stringify([out, c.states.map((x) => Array.from(x)), c.actions])).digest('hex').slice(0, 16), 'd1e06dc325c0c801', 'golden: one full shuffle per rehouse, nothing more drawn');
   const st = m.start, tiny = { ...m, walls: Uint8Array.from(m.walls, (w, i) => (i === st[1] * m.W + st[0] || i === 2 * m.W + 2 ? 0 : 1)) };
   assert.deepEqual(Array.from(W.rehouse(tiny, st, W.seeded(3))), [1, 1, 4, -1, 2, 2, 1, 3, 3, 4], 'one free cell: the first box goes there, the other two stay put');
+});
+
+test('round 3 · shade: "~" is floor the camera cannot see a box in; the sentence still names it; everything else as before', () => {
+  const sm = W.parseMap('######\n#A~c.#\n#~...#\n#B...#\n#....#\n######');
+  assert.ok(!sm.error); assert.equal(sm.walls[8], 0, 'shade is not a wall'); assert.deepEqual(Array.from(sm.shade).map((v, i) => (v ? i : -1)).filter((i) => i >= 0), [8, 13]);
+  assert.equal(m.shade.reduce((a, v) => a + v, 0), 0, 'a map without "~" has no shade'); assert.equal(m.shade.length, 36);
+  assert.match(W.parseMap('####\n#Ax#\n#..#\n####').error, /use # \. ~ A c B/);
+  assert.ok(!W.parseMap('#####\n#A~~#\n#~~~#\n#~.~#\n#####').error, 'shade counts as open floor (8 of the 9 open cells)'); assert.match(W.parseMap('####\n#Ac#\n#c~#\n####').error, /open floor/);
+  // physics through shade: a crate slides across it, the agent walks into it
+  const slid = W.step(sm, S([2, 1, W.REST, -1, 3, 1, 1, 3]), 3); assert.deepEqual(Array.from(slid), [3, 1, 3, -1, 4, 1, 1, 3], 'pushed from the shade, it slides to the wall');
+  const into = W.step(sm, S([1, 3, W.REST, -1, 3, 1, 1, 4]), 0); assert.deepEqual(Array.from(into.slice(0, 2)), [1, 2]);
+  // the camera: a box in shade is not drawn (the frame equals the frame of the room without it); the agent in shade is drawn
+  const look = { bg: 0, gain: 1, drift: { floor: [0, 0, 0], wall: [0, 0, 0], light: [0, 0, 0], heavy: [0, 0, 0], agent: [0, 0, 0] }, noise: 0 };
+  const r = W.seeded(1), px = (map, s) => Array.from(W.renderImage(map, S(s), r, look));
+  const hidden = px(sm, [4, 4, W.REST, -1, 2, 1, 1, 3]), gone = px(sm, [4, 4, W.REST, -1, 1, 2, 1, 3]);
+  assert.deepEqual(hidden, gone, 'a crate in one shaded cell or another: the camera sees the same picture');
+  const open = px(sm, [4, 4, W.REST, -1, 3, 1, 1, 3]); assert.notDeepEqual(open, gone, 'out of the shade it is seen');
+  const at = (img, x, y) => img.slice(((y * 2) * 12 + x * 2) * 3, ((y * 2) * 12 + x * 2) * 3 + 3).map((v) => +v.toFixed(4));
+  assert.deepEqual(at(hidden, 2, 1), [0.1, 0.3, 0.16], 'the shade colour where the crate stands');
+  assert.deepEqual(at(px(sm, [2, 1, W.REST, -1, 3, 1, 1, 3]), 2, 1), [0.15, 0.51, 0.57], 'the agent is drawn in shade');
+  assert.deepEqual(at(open, 1, 2), [0.1, 0.3, 0.16], 'an empty shaded cell'); assert.deepEqual(at(open, 4, 4), [0.15, 0.51, 0.57]);
+  const lit = { ...look, bg: 0.1, gain: 0.5, drift: { ...look.drift, floor: [0.02, -0.04, 0.06] } };
+  assert.deepEqual(Array.from(W.renderImage(sm, S([4, 4, W.REST, -1, 2, 1, 1, 3]), r, lit).slice(((1 * 2) * 12 + 2 * 2) * 3, ((1 * 2) * 12 + 2 * 2) * 3 + 3)).map((v) => +v.toFixed(4)), [0.11, 0.18, 0.16], 'shade drifts and dims with the floor');
+  assert.deepEqual(Array.from(W.renderImage({ ...sm, shade: undefined }, S([4, 4, W.REST, -1, 2, 1, 1, 3]), r, look)), open.length ? Array.from(W.renderImage(W.parseMap('######\n#A.c.#\n#....#\n#B...#\n#....#\n######'), S([4, 4, W.REST, -1, 2, 1, 1, 3]), r, look)) : null, 'a world with no shade array draws as plain floor');
+  // the sentence still names the crate in shade, exactly
+  const cap = W.captionWords(sm, S([4, 4, W.REST, -1, 2, 1, 1, 3]), W.seeded(3)).join(' ');
+  assert.ok(W.sameState(sm, W.parseCaption(sm, cap), S([4, 4, W.REST, -1, 2, 1, 1, 3])), cap);
+  const yard = W.loadWorld('yard'); assert.equal(yard.shade.reduce((a, v) => a + v, 0), 8); assert.deepEqual(yard.mass, [1, 1, 2, 1]);
 });

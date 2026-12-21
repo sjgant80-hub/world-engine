@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
-export const sealed = () => [...readdirSync('src').filter((f) => f.endsWith('.mjs')).sort().map((f) => `src/${f}`), 'CLAIMS.md', 'data/sealed-config.json', 'data/sealed-config-frozen.json', 'scripts/sealed-run.mjs', 'scripts/cpu-fast.mjs', 'page/cem-gpu.js'];
+export const sealed = () => [...readdirSync('src').filter((f) => f.endsWith('.mjs')).sort().map((f) => `src/${f}`), 'CLAIMS.md', 'data/sealed-config.json', 'data/sealed-config-r2design.json', 'data/sealed-config-frozen.json', 'scripts/sealed-run.mjs', 'scripts/cpu-fast.mjs', 'page/cem-gpu.js'];
 if (process.argv[1] && process.argv[1].endsWith('seal.mjs')) {
   if (process.argv[2] === '--check') {
     if (!existsSync('SEAL.json')) { console.log('no seal yet: nothing sealed can have changed'); process.exit(0); }
@@ -15,6 +15,6 @@ if (process.argv[1] && process.argv[1].endsWith('seal.mjs')) {
     process.exit(changed.length ? 1 : 0);
   }
   const files = Object.fromEntries(sealed().map((f) => { const b = readFileSync(f); if (b.includes(13)) throw new Error(`${f} has a carriage return: the seal hashes LF bytes only`); return [f, sha(b)]; }));
-  writeFileSync('SEAL.json', JSON.stringify({ v: 'world-engine-seal/2', round: 2, note: 'every file that can change a round-2 result, frozen before the round-2 run; round 1\'s seal is kept at data/round-1/SEAL.json', files }, null, 1) + '\n');
+  writeFileSync('SEAL.json', JSON.stringify({ v: 'world-engine-seal/3', round: 3, note: 'every file that can change a round-3 result, frozen before the round-3 run; round 1 and round 2 seals are kept at data/round-1/SEAL.json and data/round-2/SEAL.json', files }, null, 1) + '\n');
   console.log(`SEAL.json: ${Object.keys(files).length} files · seal sha256 ${sha(readFileSync('SEAL.json')).slice(0, 12)}`);
 }
