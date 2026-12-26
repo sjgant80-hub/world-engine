@@ -49,14 +49,16 @@ export async function checkPage(root = document) {
 function render(box, rows) {
   const kept = rows.filter((r) => r.held_as === 'retained').length;
   const no = rows.filter((r) => r.held_as === 'refused').length;
+  const waits = rows.filter((r) => r.held_as === 'outstanding').length;
   const away = rows.filter((r) => r.held_as === 'not read back here').length;
   box.innerHTML =
     `<p class="kline">Checked, here, in your browser</p>` +
     `<h2 class="claim">${kept} of this page's ${rows.length} claims read back from the receipt they cite.` +
-    (no ? ` <b>${no} did not.</b>` : '') + (away ? ` ${away} cite a receipt at another address.` : '') + `</h2>` +
+    (no ? ` <b>${no} did not.</b>` : '') + (waits ? ` ${waits} are in their receipt at a named place, which does not say in words what the figure counts.` : '') + (away ? ` ${away} cite a receipt at another address.` : '') + `</h2>` +
     `<div class="stack">` + rows.map((r) => {
       const tag = r.held_as === 'retained' ? '<span class="tag cy">read back</span>'
         : r.held_as === 'refused' ? '<span class="tag gd">REFUSED</span>'
+        : r.held_as === 'outstanding' ? '<span class="tag">at a named place, waiting on a person</span>'
         : '<span class="tag">not read back here</span>';
       return `<div class="srow"><div class="d">${esc(r.record.claim.o).slice(0, 10)}</div><div class="nm">` +
         `<b>${esc(r.record.claim.s)}</b> ${tag}` +

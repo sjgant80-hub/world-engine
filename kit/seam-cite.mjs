@@ -97,6 +97,43 @@ export const isFigure = (x) => FIGURE.test(one(str(x))) && /\d/.test(str(x));
 const one = (s) => str(s).replace(/\s+/g, ' ').trim();
 const digits = (s) => one(s).replace(/[,\s]/g, '').toLowerCase();
 
+// A MACHINE-READABLE RECEIPT HAS NO SENTENCES (found on the live pages, 2026-12-26). Half this estate's receipts are
+// JSON: {"u1":{"bpcCarried":2.74}}. The figure is really there, at a named place, but the file never says in words
+// what it counts — so reading a sentence back out of it is impossible, and refusing it would call a true claim false.
+// So JSON is read as what it is: one line per leaf, "the key path = the value", with camelCase opened into words.
+// A figure found there earns OUTSTANDING, not retained: present at a named place, its WORDING still the page's own
+// and nobody else's. That is a real third answer and it is said in its own words — never dressed up as a pass.
+const leaves = (v, path, out) => {
+  if (v === null || typeof v !== 'object') { out.push(path.join(' ') + ' = ' + String(v)); return out; }
+  if (Array.isArray(v)) { v.forEach((x, i) => leaves(x, [...path, String(i)], out)); return out; }
+  for (const k of Object.keys(v)) leaves(v[k], [...path, String(k).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ')], out);
+  return out;
+};
+
+/** asLines(text) → a JSON source read as "key path = value" lines, or null when it is not JSON. */
+export function asLines(text) {
+  // the one check that matters: JSON that holds named places starts with a brace or a bracket. Anything that parses
+  // from there is an object or an array, so the empty-string and null-result guards this had were dead — the
+  // mutation gate named them and they changed no outcome on any input, so they are gone rather than excused.
+  const t = str(text).trim();
+  if (!t.startsWith('{') && !t.startsWith('[')) return null;
+  let j; try { j = JSON.parse(t); } catch { return null; }
+  return leaves(j, [], []);
+}
+
+/** figureInData(lines, figure, counts) → the figure at a named place in a machine-readable receipt. */
+export function figureInData(lines, figure, counts) {
+  const f = digits(figure);
+  if (f === '') return { ok: false, quote: '', coverage: 0, why: 'there is nothing to read' };
+  const hits = lines.filter((l) => digits(l.split(' = ').slice(1).join(' = ')).includes(f) || digits(l).includes(f));
+  if (hits.length === 0) return { ok: false, quote: '', coverage: 0, why: `the figure ${one(figure)} is not in the receipt at all` };
+  const want = terms(counts);
+  let best = hits[0], bestCov = want.length === 0 ? 1 : coverage(counts, hits[0]);
+  for (const h of hits) { const c = want.length === 0 ? 1 : coverage(counts, h); if (c > bestCov) { bestCov = c; best = h; } }
+  if (bestCov >= MIN_COVERAGE) return { ok: true, held: 'retained', quote: one(best).slice(0, 320), coverage: bestCov, why: `the figure ${one(figure)} is in the receipt at "${one(best).slice(0, 120)}", which names what the page says it counts` };
+  return { ok: true, held: 'outstanding', quote: one(best).slice(0, 320), coverage: bestCov, why: `the figure ${one(figure)} is in the receipt at "${one(best).slice(0, 120)}", but the receipt is machine-readable and never says in words what it counts — the wording is the page's own, so a person has to agree the two are the same thing` };
+}
+
 /** figureReadsBack(passage, figure, counts) → the figure in the source, in a sentence that covers what it counts. */
 export function figureReadsBack(passage, figure, counts) {
   const p = str(passage), f = digits(figure);
@@ -174,13 +211,19 @@ export function citeChecker(options) {
       // the bar and refuse true claims.
       const counts = str(record.claim.s);
       const figure = isFigure(claimed);
-      const r = figure ? figureReadsBack(passage, claimed, counts) : readsBack(passage, claimed);
+      const lines = figure ? asLines(passage) : null;
+      const r = lines !== null ? figureInData(lines, claimed, counts)
+        : figure ? figureReadsBack(passage, claimed, counts) : readsBack(passage, claimed);
       if (!r.ok) return refuse(r.why);
+      if (r.held === 'outstanding') return {
+        held_as: 'outstanding', verdict: 'PENDING', why: r.why, quote: r.quote, source: key, coverage: r.coverage, rule: 'figure-in-data',
+        manifest: { stage: 'CITE_OUTSTANDING', database_writes: 0, requests: 1, original_assertions: 1, outstanding_assertions: 1, retained_provisional_assertions: 0 },
+      };
 
       return {
         held_as: 'retained', verdict: 'PASS',
         why: `${r.why} — read back from ${key}${method ? ' at ' + method.slice(0, 80) : ''}: "${r.quote}"`,
-        quote: r.quote, source: key, coverage: r.coverage, rule: figure ? 'figure' : 'passage',
+        quote: r.quote, source: key, coverage: r.coverage, rule: lines !== null ? 'figure-in-data' : figure ? 'figure' : 'passage',
         manifest: { stage: 'CITE_RETAINED', database_writes: 1, requests: 1, original_assertions: 1, outstanding_assertions: 0, retained_provisional_assertions: 1 },
       };
     } catch { return refuse('the check could not be completed, so the record is refused rather than kept'); }
