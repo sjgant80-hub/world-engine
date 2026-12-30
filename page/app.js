@@ -50,7 +50,7 @@ function render() {
   const reading = (r) => `${esc(r.browser)} ${(r.pixelMs / r.latentMs).toFixed(1)}× (latent ${r.latentMs.toFixed(1)} ms, pixel ${r.pixelMs.toFixed(1)} ms per plan; its empty GPU round-trip ${Number.isFinite(r.floorMs) ? r.floorMs.toFixed(1) : '–'} ms)`;
   $('w3why').innerHTML = `<b>W3, round 3.</b> ${rd.length ? `Timed on the live page by its own control, the yard model, in Google Chrome (a fresh, throwaway profile, headless): ${rd.map(reading).join(' · ')}.` : `The yard model's timing is on its way. ${SEALING}`} The whole planner runs on the GPU, every CEM round in one submission, one readback per plan, checked round by round against the gated CPU kernel before it is used. Round 3's twin encoders read the observation once per plan; the imagined steps are round 2's. Round 2: ${sp2.map(reading).join(' · ') || '–'}. Round 1: 2.5×, three readbacks a plan. Where a browser's own round-trip F is large, a plan pays it once, so there the ratio is (pixel + F) ÷ (latent + F): time both planners on your own machine above, and the page shows your F.`;
   const n = (p) => S.verdicts.filter((v) => v.pass === p).length;
-  $('facet').innerHTML = S.run ? `Round 3: ${n(true)} claims passed · ${n(false)} failed and kept · ${n(null)} sealing · point at a face` : 'Round 3 sealing now · the gold faces are its claims';
+  $('facet').innerHTML = S.run ? 'Each lit face is a tested claim · point at one' : 'Round 3 sealing now · the gold faces are its claims';
   if (S.crystal) S.crystal.setFaces(Array.from({ length: 32 }, (_, i) => { const v = S.verdicts[i % Math.max(1, S.verdicts.length)]; return !v ? 0 : v.pass === true ? 1 : v.pass === false ? 3 : 2; }));
 }
 function rejudge() {

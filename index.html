@@ -198,11 +198,12 @@ table.t{border-collapse:collapse;width:100%;font-size:13px;margin-bottom:14px}.s
   <div class="hero-shade"></div>
   <div class="wrap">
     <p class="eyebrow">AI Native Solutions · World Engine</p>
-    <h1>An AI that <em>imagines</em> what happens next.</h1>
-    <p class="sub">Give it your world. It learns how actions change that world and where everything stands, even what its camera cannot see, then plans inside its own head, in your browser. Nothing leaves the tab.</p>
+    <h1>An AI that <em>thinks ahead</em> before it moves.</h1>
+    <p class="sub">Show it a world. It learns what each action does, tracks what its camera can't see, then plays out the futures in its head and picks the best one. All in your browser.</p>
+    <div id="wins" style="display:flex;flex-wrap:wrap;gap:14px 36px;margin:20px 0 6px"><div style="max-width:260px"><b style="display:block;font-size:clamp(1.5rem,3.4vw,2.3rem);line-height:1.15">13% → 64%</b><span>goals reached, against planning from raw pixels</span></div><div style="max-width:260px"><b style="display:block;font-size:clamp(1.5rem,3.4vw,2.3rem);line-height:1.15">46%</b><span>less error than guessing nothing will change</span></div></div>
     <div class="cta"><a class="btn primary" href="#glass">Run it now →</a><a class="btn ghost" href="#result">The sealed result</a></div>
   </div>
-  <p class="facet" id="facet" aria-live="polite">Round 3: 3 claims passed · 2 failed and kept · 1 sealing · point at a face</p>
+  <p class="facet" id="facet" aria-live="polite">Each lit face is a tested claim · point at one</p>
 </header>
 
 <section class="pad proof" id="glass">
@@ -2611,7 +2612,7 @@ function render() {
   const reading = (r) => `${esc(r.browser)} ${(r.pixelMs / r.latentMs).toFixed(1)}× (latent ${r.latentMs.toFixed(1)} ms, pixel ${r.pixelMs.toFixed(1)} ms per plan; its empty GPU round-trip ${Number.isFinite(r.floorMs) ? r.floorMs.toFixed(1) : '–'} ms)`;
   $('w3why').innerHTML = `<b>W3, round 3.</b> ${rd.length ? `Timed on the live page by its own control, the yard model, in Google Chrome (a fresh, throwaway profile, headless): ${rd.map(reading).join(' · ')}.` : `The yard model's timing is on its way. ${SEALING}`} The whole planner runs on the GPU, every CEM round in one submission, one readback per plan, checked round by round against the gated CPU kernel before it is used. Round 3's twin encoders read the observation once per plan; the imagined steps are round 2's. Round 2: ${sp2.map(reading).join(' · ') || '–'}. Round 1: 2.5×, three readbacks a plan. Where a browser's own round-trip F is large, a plan pays it once, so there the ratio is (pixel + F) ÷ (latent + F): time both planners on your own machine above, and the page shows your F.`;
   const n = (p) => S.verdicts.filter((v) => v.pass === p).length;
-  $('facet').innerHTML = S.run ? `Round 3: ${n(true)} claims passed · ${n(false)} failed and kept · ${n(null)} sealing · point at a face` : 'Round 3 sealing now · the gold faces are its claims';
+  $('facet').innerHTML = S.run ? 'Each lit face is a tested claim · point at one' : 'Round 3 sealing now · the gold faces are its claims';
   if (S.crystal) S.crystal.setFaces(Array.from({ length: 32 }, (_, i) => { const v = S.verdicts[i % Math.max(1, S.verdicts.length)]; return !v ? 0 : v.pass === true ? 1 : v.pass === false ? 3 : 2; }));
 }
 function rejudge() {
@@ -2963,6 +2964,5 @@ const ready = (async () => {
 })();
 window.__build = { ready, S, render, rejudge, engine, gpuPlanner, attach, makeCemGpu: typeof makeCemGpu === "function" ? makeCemGpu : null, kit: { KERNEL, NN, WORLD, PREDICTOR, PLANNER, CLAIMS } };
 </script>
-  <script type="module" src="kit/receipt.js"></script>
 </body>
 </html>
